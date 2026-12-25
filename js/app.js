@@ -16,7 +16,6 @@
     { id: "employees", label: "Employees", icon: "users", adminOnly: false, section: "Workspace" },
     { id: "upload", label: "Upload Schedule", icon: "upload-cloud", adminOnly: true, section: "Administration" },
     { id: "shiftManagement", label: "Shift Management", icon: "sliders-horizontal", adminOnly: true, section: "Administration" },
-    { id: "reports", label: "Reports", icon: "bar-chart-3", adminOnly: true, section: "Administration" },
     { id: "settings", label: "Settings", icon: "settings", adminOnly: false, section: "Settings" }
   ];
 
@@ -1533,18 +1532,18 @@
     if (newRole === "admin") {
       const expected = state.settings.adminPrefs.previewPasscode || "1234";
       openModal({
-        title: "Admin Preview Passcode",
+        title: "Admin Access",
         bodyHtml: `
           <form id="adminPasscodeForm" style="display:flex;flex-direction:column;gap:14px;">
             <div class="info-banner" style="margin-bottom:0;">
               <i data-lucide="lock"></i>
               <div>
-                <strong>Development UI Preview Only:</strong> Enter the Admin demo passcode to preview Admin tools (Upload Schedule, Shift Management, Reports, Admin Settings). This is not real authentication or security.
+                Enter the Admin password to <strong>edit and add employee data</strong>, upload monthly schedules, update shifts, and manage settings.
               </div>
             </div>
             <div class="form-group">
               <label class="form-label" for="adminPasscodeEntry">Admin Password</label>
-              <input id="adminPasscodeEntry" class="input tabular" type="password" placeholder="Enter password (default: 1234)" autocomplete="off" required />
+              <input id="adminPasscodeEntry" class="input tabular" type="password" placeholder="Enter password" autocomplete="off" required />
               <div id="adminPasscodeError" style="display:none;font-size:12.5px;color:var(--danger);font-weight:600;margin-top:4px;"></div>
             </div>
           </form>
@@ -1552,7 +1551,7 @@
         footerHtml: `
           <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
           <button type="submit" form="adminPasscodeForm" class="btn btn-primary">
-            <i data-lucide="lock"></i> Unlock Admin Preview
+            <i data-lucide="lock"></i> Unlock Admin
           </button>
         `,
         onMount: () => {

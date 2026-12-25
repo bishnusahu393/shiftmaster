@@ -1607,9 +1607,9 @@
                 </div>
 
                 <div class="form-group">
-                  <label class="form-label" for="adminPasscodeInput">Demo Admin Preview Passcode</label>
-                  <input id="adminPasscodeInput" class="input tabular" type="text" value="${esc(s.adminPrefs.previewPasscode || "1234")}" ${state.role !== "admin" ? "disabled" : ""} />
-                  <span style="font-size:11.5px;color:var(--text-muted);">Development-only UI preview passcode (default: 1234). Not real authentication.</span>
+                  <label class="form-label" for="adminPasscodeInput">Admin Password</label>
+                  <input id="adminPasscodeInput" class="input tabular" type="password" placeholder="Enter new admin password" value="${esc(s.adminPrefs.previewPasscode || "")}" ${state.role !== "admin" ? "disabled" : ""} />
+                  <span style="font-size:11.5px;color:var(--text-muted);">Used to unlock Admin mode to edit and add employee data or update schedules.</span>
                 </div>
 
                 <div style="border-top:1px solid var(--border-color);padding-top:8px;">
