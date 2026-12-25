@@ -1,0 +1,39 @@
+{
+  "plant": "Shyam Metalics, UFM",
+  "month": "December",
+  "year": 2026,
+  "shiftCodes": {
+    "A": "06:00 AM - 02:00 PM",
+    "B": "02:00 PM - 10:00 PM",
+    "C": "10:00 PM - 06:00 AM",
+    "G": "09:00 AM - 06:00 PM",
+    "OFF": "Weekly Off",
+    "L": "Approved Leave"
+  },
+  "sampleEmployees": [
+    {
+      "slNo": 1,
+      "employeeId": "200167",
+      "employeeName": "Himadri Sarkar",
+      "designation": "Assistant Manager",
+      "dec25": "A",
+      "dec26": "A"
+    },
+    {
+      "slNo": 4,
+      "employeeId": "200042",
+      "employeeName": "Bishnu Sahu",
+      "designation": "Senior Engineer",
+      "dec25": "B",
+      "dec26": "OFF"
+    },
+    {
+      "slNo": 3,
+      "employeeId": "200137",
+      "employeeName": "Sumohit Rawal",
+      "designation": "Engineer",
+      "dec25": "OFF",
+      "dec26": "B"
+    }
+  ]
+}

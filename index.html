@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SHIFT MASTER — Your Shift. Your Team. Your Schedule.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=5" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+
+<body>
+  <div class="app-shell">
+    <!-- Mobile Sidebar Overlay -->
+    <div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+    <!-- Fixed Left Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-brand">
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">SM</div>
+          <div class="brand-text">
+            <h1>SHIFT MASTER</h1>
+            <p>Your Shift. Your Team. Your Schedule.</p>
+          </div>
+        </div>
+        <button id="sidebarCloseBtn" class="sidebar-close-btn" type="button" aria-label="Close navigation menu">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <nav id="sidebarNav" class="sidebar-nav">
+        <!-- Populated dynamically by js/app.js -->
+      </nav>
+
+      <!-- Development-Only Role Switcher -->
+      <div class="sidebar-footer">
+        <div class="dev-role-box">
+          <div class="dev-role-header">
+            <span class="dev-pill">Dev Preview</span>
+            <span style="font-size: 11px; font-weight: 600; color: #e2e8f0;">Role Switcher</span>
+          </div>
+          <div class="role-segmented" role="group" aria-label="Development preview role switcher">
+            <button type="button" class="role-seg-btn" data-role-switch="employee">Employee</button>
+            <button type="button" class="role-seg-btn" data-role-switch="admin">Admin</button>
+          </div>
+          <p class="dev-role-note">Development-only UI demo control, not a real security feature.</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Column -->
+    <div class="main-wrapper">
+      <!-- Top Navigation Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="Open menu">
+            <i data-lucide="menu"></i>
+          </button>
+          <div class="topbar-title-group">
+            <h2 id="topbarTitle" class="topbar-title">Shyam Metalics, UFM</h2>
+            <div id="topbarSubtitle" class="topbar-subtitle"></div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div id="realtimeStatusPill" class="realtime-pill offline"
+            title="Supabase PostgreSQL & Realtime connection status">
+            <span class="realtime-dot"></span>
+            <span id="realtimeStatusText">Connecting...</span>
+          </div>
+
+          <div class="topbar-date-pill" title="Current roster reference date">
+            <i data-lucide="calendar" style="width:15px;height:15px;color:var(--primary);"></i>
+            <span id="topbarDateLabel" class="tabular">Fri, Dec 25, 2026</span>
+          </div>
+
+          <button id="themeToggleBtn" class="icon-btn" type="button" aria-label="Toggle color theme"
+            title="Toggle Light / Dark theme">
+            <i data-lucide="moon"></i>
+          </button>
+
+          <div class="profile-menu-wrap">
+            <button id="profileMenuBtn" class="profile-trigger" type="button" aria-haspopup="true"
+              aria-expanded="false">
+              <span id="topbarAvatar" class="avatar">BS</span>
+              <span class="profile-meta">
+                <span id="topbarProfileName" class="profile-name" style="display:block;">Bishnu Sahu</span>
+                <span id="topbarProfileRole" class="profile-role" style="display:block;">ID: 200042 • Employee</span>
+              </span>
+              <i data-lucide="chevron-down" style="width:15px;height:15px;color:var(--text-muted);"></i>
+            </button>
+
+            <div id="profileDropdown" class="dropdown-panel" role="menu">
+              <div class="dropdown-header">
+                <div id="dropdownUserName" style="font-weight:700;font-size:13.5px;">Bishnu Sahu</div>
+                <div id="dropdownUserSub" style="font-size:12px;color:var(--text-muted);">ID: 200042 • Process
+                  Operations</div>
+              </div>
+              <button type="button" class="dropdown-item" data-nav-shortcut="dashboard">
+                <i data-lucide="layout-dashboard"></i> My Dashboard
+              </button>
+              <button type="button" class="dropdown-item" data-nav-shortcut="roster">
+                <i data-lucide="calendar-days"></i> Monthly Roster
+              </button>
+              <button type="button" class="dropdown-item" data-nav-shortcut="settings">
+                <i data-lucide="settings"></i> Preferences &amp; Settings
+              </button>
+              <div style="border-top:1px solid var(--border-color);margin:6px 0;"></div>
+              <button type="button" class="dropdown-item" id="dropdownRoleToggleBtn">
+                <i data-lucide="repeat"></i> <span id="dropdownRoleToggleLabel">Switch to Admin Preview</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Page Content -->
+      <main id="mainContent" class="main-content" tabindex="-1">
+        <!-- Active page injected by js/pages.js -->
+      </main>
+    </div>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Mobile quick navigation">
+      <!-- Populated dynamically by js/app.js -->
+    </nav>
+  </div>
+
+  <!-- Reusable Modal Backdrop -->
+  <div id="modalBackdrop" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div id="modalContainer" class="modal">
+      <div class="modal-header">
+        <h3 id="modalTitle" class="modal-title">Details</h3>
+        <button id="modalCloseBtn" class="icon-btn" type="button" aria-label="Close modal">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Reusable Profile / Detail Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="drawer">
+      <div class="modal-header">
+        <h3 id="drawerTitle" class="modal-title">Employee Profile</h3>
+        <button id="drawerCloseBtn" class="icon-btn" type="button" aria-label="Close drawer">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="drawerBody" class="modal-body" style="flex:1;"></div>
+      <div id="drawerFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/schedule-parser.js"></script>
+
+  <script src="js/charts.js"></script>
+  <script src="js/pages.js"></script>
+  <script src="js/app.js"></script>
+</body>
+
+</html>
