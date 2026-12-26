@@ -19,23 +19,26 @@
     { id: "settings", label: "Settings", icon: "settings", adminOnly: false, section: "Settings" }
   ];
 
-  // Deep-clone initial mutable state
+  // Deep-clone initial mutable state (anchored dynamically to today's local date)
+  const initialNow = new Date();
+  const initialTodayIso = DATA.getTodayIso(initialNow);
+
   const state = {
     role: "employee", // "employee" | "admin"
     adminPasscode: "",
     activePage: "dashboard",
-    dashboardDate: DATA.TODAY_ISO,
+    dashboardDate: initialTodayIso,
     dashboardSearch: "",
     dashboardShiftFilter: "ALL",
-    rosterMonth: 12,
-    rosterYear: 2026,
+    rosterMonth: initialNow.getMonth() + 1,
+    rosterYear: initialNow.getFullYear(),
     rosterSearch: "",
     rosterShiftFilter: "ALL",
     empSearch: "",
     empDeptFilter: "ALL",
     empStatusFilter: "ALL",
-    reportsMonth: 12,
-    reportsYear: 2026,
+    reportsMonth: initialNow.getMonth() + 1,
+    reportsYear: initialNow.getFullYear(),
     notifFilter: "all",
     roster: JSON.parse(JSON.stringify(DATA.INITIAL_ROSTER)),
     publishedMonths: new Set(["2026-12"]),
@@ -43,8 +46,8 @@
     shiftChanges: JSON.parse(JSON.stringify(DATA.INITIAL_SHIFT_CHANGES)),
     settings: JSON.parse(JSON.stringify(DATA.INITIAL_SETTINGS)),
     uploadInputMode: "file",
-    uploadTargetMonth: 1,
-    uploadTargetYear: 2027,
+    uploadTargetMonth: initialNow.getMonth() + 1,
+    uploadTargetYear: initialNow.getFullYear(),
     uploadPasteText: "",
     uploadLeaveMeaning: "Approved Leave",
     uploadLeaveConfirmed: false,
@@ -54,7 +57,7 @@
     realtimeStatus: "connecting",
     shiftForm: {
       empId: "200042",
-      date: DATA.TODAY_ISO,
+      date: initialTodayIso,
       newShift: "B",
       reason: ""
     }
@@ -202,9 +205,10 @@
     const emp = DATA.EMPLOYEES.find((e) => e.id === empId);
     if (!emp) return;
 
-    const todayShift = getShift(emp.id, DATA.TODAY_ISO);
+    const todayIso = DATA.getTodayIso();
+    const todayShift = getShift(emp.id, todayIso);
     const next7 = Array.from({ length: 7 }, (_, i) => {
-      const iso = addDaysIso(DATA.TODAY_ISO, i);
+      const iso = addDaysIso(todayIso, i);
       return { iso, day: iso.slice(8), sh: getShift(emp.id, iso) };
     });
 
@@ -241,7 +245,7 @@
       </div>
 
       <div>
-        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">7-Day Shift Outlook (from Dec 25)</div>
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">7-Day Shift Outlook (from ${esc(formatDisplayDate(todayIso))})</div>
         <div class="outlook-7day-grid">
           ${next7
             .map(
@@ -737,7 +741,7 @@
       document.getElementById("topbarTitle").textContent = currentItem.label;
       document.getElementById("topbarSubtitle").innerHTML = `<span>${esc(state.settings.plant.name)}</span>`;
     }
-    document.getElementById("topbarDateLabel").textContent = formatDisplayDate(DATA.TODAY_ISO);
+    document.getElementById("topbarDateLabel").textContent = formatDisplayDate(DATA.getTodayIso());
 
     document.getElementById("topbarAvatar").textContent = initials(me.name);
     document.getElementById("topbarProfileName").textContent = me.name;
@@ -1820,12 +1824,40 @@
     syncFromSupabase(true);
     startRealtimeBridge();
 
-    // Keep Active Members Now synced with the current clock time
+    // Auto-sync clock, greeting, active shift members, and midnight date rollovers
+    let lastKnownTodayIso = DATA.getTodayIso();
     setInterval(() => {
+      const now = new Date();
+      const currentTodayIso = DATA.getTodayIso(now);
+
+      // Automatic daily rollover at midnight
+      if (currentTodayIso !== lastKnownTodayIso) {
+        if (state.dashboardDate === lastKnownTodayIso) {
+          state.dashboardDate = currentTodayIso;
+        }
+        if (state.shiftForm.date === lastKnownTodayIso) {
+          state.shiftForm.date = currentTodayIso;
+        }
+        state.rosterMonth = now.getMonth() + 1;
+        state.rosterYear = now.getFullYear();
+        lastKnownTodayIso = currentTodayIso;
+        renderCurrentPage();
+        return;
+      }
+
       if (state.activePage !== "dashboard") return;
+
+      const greetEl = document.getElementById("dashboardGreeting");
+      if (greetEl) {
+        const me = DATA.EMPLOYEES.find((e) => e.id === state.settings.defaultEmployeeId) || DATA.EMPLOYEES[1];
+        const h = now.getHours();
+        const greet = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+        const expectedText = `${greet}, ${me.name}`;
+        if (greetEl.textContent !== expectedText) greetEl.textContent = expectedText;
+      }
+
       const cardEl = document.getElementById("activeMembersCard");
       if (!cardEl) return;
-      const now = new Date();
       const timeEl = document.getElementById("activeMembersLiveTime");
       if (timeEl) {
         timeEl.textContent = now.toLocaleTimeString("en-US", {

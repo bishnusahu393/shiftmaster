@@ -4,7 +4,12 @@
    ========================================================================== */
 
 (function (global) {
-  const TODAY_ISO = "2026-12-25";
+  function getTodayIso(dateObj = new Date()) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const d = String(dateObj.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
 
   const SHIFT_META = {
     A: { code: "A", name: "A Shift", short: "Morning", color: "#2563eb", defaultTiming: "06:00 AM – 02:00 PM" },
@@ -224,8 +229,8 @@
     ]
   };
 
-  global.SHIFT_MASTER_DATA = {
-    TODAY_ISO,
+  const exported = {
+    getTodayIso,
     SHIFT_META,
     EMPLOYEES,
     INITIAL_ROSTER,
@@ -237,4 +242,13 @@
     daysInMonth,
     toIso
   };
+
+  Object.defineProperty(exported, "TODAY_ISO", {
+    enumerable: true,
+    get() {
+      return getTodayIso();
+    }
+  });
+
+  global.SHIFT_MASTER_DATA = exported;
 })(window);

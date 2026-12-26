@@ -83,15 +83,15 @@
     return active;
   }
 
-  function getLiveRosterIso(now) {
-    const { TODAY_ISO } = global.SHIFT_MASTER_DATA;
-    const y = now.getFullYear();
-    const m = now.getMonth() + 1;
-    const d = now.getDate();
-    if ((y === 2026 && (m === 11 || m === 12)) || (y === 2027 && m === 1)) {
-      return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-    }
-    return TODAY_ISO;
+  function getLiveRosterIso(now = new Date()) {
+    return global.SHIFT_MASTER_DATA.getTodayIso(now);
+  }
+
+  function getTimeGreeting(now = new Date()) {
+    const h = now.getHours();
+    if (h < 12) return "Good morning";
+    if (h < 17) return "Good afternoon";
+    return "Good evening";
   }
 
   function buildActiveMembersCardInner(app, now = new Date()) {
@@ -176,22 +176,23 @@
      ------------------------------------------------------------------------ */
   function renderDashboard(app) {
     const { state, getShift, getShiftTiming, getEmployeesForDateByShift } = app;
-    const { EMPLOYEES, TODAY_ISO } = global.SHIFT_MASTER_DATA;
+    const { EMPLOYEES, getTodayIso } = global.SHIFT_MASTER_DATA;
 
-    const selectedDate = state.dashboardDate;
-    const nextDate = addDaysIso(selectedDate, 1);
-    const isToday = selectedDate === TODAY_ISO;
+    const now = new Date();
+    const todayIso = getTodayIso(now);
+    const selectedDate = state.dashboardDate || todayIso;
+    const isToday = selectedDate === todayIso;
 
     const me = EMPLOYEES.find((e) => e.id === state.settings.defaultEmployeeId) || EMPLOYEES[1];
-    const myTodayShift = getShift(me.id, TODAY_ISO);
-    const myTomorrowShift = getShift(me.id, addDaysIso(TODAY_ISO, 1));
+    const myTodayShift = getShift(me.id, todayIso);
+    const myTomorrowShift = getShift(me.id, addDaysIso(todayIso, 1));
     const myTiming = getShiftTiming(myTodayShift);
 
     // Colleagues sharing the same shift today (excluding self)
     const sameShiftToday = myTodayShift
-      ? EMPLOYEES.filter((e) => e.id !== me.id && getShift(e.id, TODAY_ISO) === myTodayShift)
+      ? EMPLOYEES.filter((e) => e.id !== me.id && getShift(e.id, todayIso) === myTodayShift)
       : [];
-    const activeCard = buildActiveMembersCardInner(app, new Date());
+    const activeCard = buildActiveMembersCardInner(app, now);
 
     // Manpower counts for selectedDate
     const shiftOrder = [
@@ -264,7 +265,7 @@
         <!-- Greeting Banner -->
         <div class="hero-greeting">
           <div>
-            <h2>Good morning, ${esc(me.name)}</h2>
+            <h2 id="dashboardGreeting">${esc(getTimeGreeting(now))}, ${esc(me.name)}</h2>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" data-nav="roster">
@@ -292,7 +293,7 @@
               <div class="my-shift-big-badge">
                 ${shiftBadge(myTodayShift, true)}
                 <span class="tabular" style="font-size:13px;font-weight:600;color:#f8fafc;margin-top:4px;">${esc(myTiming)}</span>
-                <span class="tabular" style="font-size:12px;color:#cbd5e1;">${esc(formatDisplayDate(TODAY_ISO))}</span>
+                <span class="tabular" style="font-size:12px;color:#cbd5e1;">${esc(formatDisplayDate(todayIso))}</span>
               </div>
             </div>
 
@@ -329,7 +330,7 @@
             <div class="my-shift-footer">
               <div>
                 <div class="shift-metric-label" style="margin-bottom:2px;">Tomorrow's Shift</div>
-                <div class="tabular" style="font-size:12.5px;color:#cbd5e1;">${esc(formatDisplayDate(addDaysIso(TODAY_ISO, 1)))}</div>
+                <div class="tabular" style="font-size:12.5px;color:#cbd5e1;">${esc(formatDisplayDate(addDaysIso(todayIso, 1)))}</div>
               </div>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                 ${shiftBadge(myTomorrowShift)}
@@ -417,7 +418,8 @@
      ------------------------------------------------------------------------ */
   function renderRoster(app) {
     const { state, getShift } = app;
-    const { EMPLOYEES, daysInMonth, toIso, TODAY_ISO } = global.SHIFT_MASTER_DATA;
+    const { EMPLOYEES, daysInMonth, toIso, getTodayIso } = global.SHIFT_MASTER_DATA;
+    const todayIso = getTodayIso();
 
     const year = state.rosterYear;
     const month = state.rosterMonth; // 1-12
@@ -455,7 +457,7 @@
       const dt = new Date(Date.UTC(year, month - 1, d));
       const dow = dt.getUTCDay();
       const isWeekend = dow === 0 || dow === 6;
-      const isToday = iso === TODAY_ISO;
+      const isToday = iso === todayIso;
       return `
         <th class="roster-day-th ${isWeekend ? "is-weekend" : ""} ${isToday ? "is-today" : ""}" title="${esc(iso)}">
           <span class="roster-day-num tabular">${d}</span>
@@ -474,7 +476,7 @@
               const cellCls = sh ? `cell-${sh}` : "cell-BLANK";
               const cellText = sh || "—";
               const dimmed = sf !== "ALL" && sh !== sf ? "dimmed" : "";
-              const isTodayCol = iso === TODAY_ISO ? "is-today-col" : "";
+              const isTodayCol = iso === todayIso ? "is-today-col" : "";
               return `
                 <td class="roster-cell ${cellCls} ${dimmed} ${isTodayCol}" data-roster-emp="${emp.id}" data-roster-date="${iso}" title="${esc(emp.name)} • ${iso}: ${sh || "Unassigned"}">
                   <div class="roster-cell-inner">${esc(cellText)}</div>
@@ -574,7 +576,8 @@
      ------------------------------------------------------------------------ */
   function renderEmployees(app) {
     const { state, getShift } = app;
-    const { EMPLOYEES, TODAY_ISO } = global.SHIFT_MASTER_DATA;
+    const { EMPLOYEES, getTodayIso } = global.SHIFT_MASTER_DATA;
+    const todayIso = getTodayIso();
 
     const q = state.empSearch.trim().toLowerCase();
 
@@ -588,7 +591,7 @@
     const rowsHtml = filtered.length
       ? filtered
           .map((e) => {
-            const todayShift = getShift(e.id, TODAY_ISO);
+            const todayShift = getShift(e.id, todayIso);
             const telHref = String(e.phone || "").replace(/[^\d+]/g, "");
             return `
               <tr>
