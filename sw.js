@@ -2,7 +2,7 @@
    SHIFT MASTER — Service Worker (Offline App Shell + Vercel & Supabase Safe)
    ========================================================================== */
 
-const CACHE_VERSION = "shift-master-v5";
+const CACHE_VERSION = "shift-master-v9";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -10,7 +10,7 @@ const CORE_ASSETS = [
   "/",
   "/index.html",
   "/manifest.json",
-  "/css/styles.css?v=6",
+  "/css/styles.css?v=7",
   "/js/data.js",
   "/js/supabase-client.js",
   "/js/schedule-parser.js",

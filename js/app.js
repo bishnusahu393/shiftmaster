@@ -1074,25 +1074,36 @@
         runParserAndSetPreview(matrix, "Pasted_Schedule_Table.tsv", "paste");
       });
 
+      document.getElementById("clearPasteTextBtn")?.addEventListener("click", () => {
+        state.uploadPasteText = "";
+        renderCurrentPage();
+      });
+
       document.getElementById("loadSampleFileBtn")?.addEventListener("click", () => {
-        const janDays = Array.from({ length: 31 }, (_, i) => i + 1);
+        const monthNamesUpper = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+        const m = state.uploadTargetMonth || 12;
+        const y = state.uploadTargetYear || 2026;
+        const totalDays = DATA.daysInMonth(y, m);
+        const days = Array.from({ length: totalDays }, (_, i) => i + 1);
+        const dows = days.map((d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]);
         const sampleRows = [
-          ["January27 SHIFT SCHEDULE", "", "", ""],
-          ["SL NO", "Emp Name", "Designation", "Emp ID", ...janDays],
-          ["", "", "", "", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+          [monthNamesUpper[m - 1], "", "", ...days.map(String)],
+          ["SL NO", "Emp Name", "Emp ID", ...dows]
         ];
         const cycle = ["A", "A", "B", "B", "C", "C", "OFF", "OFF"];
         DATA.EMPLOYEES.slice(0, 6).forEach((emp, idx) => {
-          const dayVals = janDays.map((d) => {
+          const dayVals = days.map((d) => {
             if (emp.track === "general") return d % 7 === 3 ? "OFF" : "G";
             if (idx === 1 && d >= 25 && d <= 28) return "L";
             if (idx === 3 && d === 10) return ""; // Blank unassigned example
             return cycle[(d + idx) % cycle.length];
           });
-          sampleRows.push([String(emp.sl || idx + 1), emp.name, emp.designation, emp.id, ...dayVals]);
+          sampleRows.push([String(emp.sl || idx + 1), emp.name, emp.id, ...dayVals]);
         });
-        sampleRows.push(["Total", "", "", "", ...janDays.map(() => "6")]);
-        runParserAndSetPreview(sampleRows, "January27_SHIFT_SCHEDULE_Sample.xlsx", "sample");
+        if (state.uploadInputMode === "paste") {
+          state.uploadPasteText = sampleRows.map((r) => r.join("\t")).join("\n");
+        }
+        runParserAndSetPreview(sampleRows, `${monthNamesUpper[m - 1]}_${y}_SHIFT_SCHEDULE.xlsx`, state.uploadInputMode === "paste" ? "paste" : "sample");
       });
 
       document.getElementById("clearUploadBtn")?.addEventListener("click", () => {
@@ -1102,14 +1113,19 @@
 
       document.getElementById("downloadTemplateBtn")?.addEventListener("click", (e) => {
         e.stopPropagation();
-        const daysHdr = Array.from({ length: 31 }, (_, i) => i + 1).join(",");
-        const sample1 = Array.from({ length: 31 }, (_, i) => (i % 7 === 5 ? "OFF" : "G")).join(",");
-        const sample2 = Array.from({ length: 31 }, (_, i) => ["A", "A", "B", "B", "C", "C", "OFF", "OFF"][i % 8]).join(",");
+        const monthNamesUpper = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+        const m = state.uploadTargetMonth || 12;
+        const y = state.uploadTargetYear || 2026;
+        const totalDays = DATA.daysInMonth(y, m);
+        const days = Array.from({ length: totalDays }, (_, i) => i + 1);
+        const dows = days.map((d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]);
+        const sample1 = days.map((_, i) => (i % 7 === 5 ? "OFF" : "G")).join(",");
+        const sample2 = days.map((_, i) => ["A", "A", "B", "B", "C", "C", "OFF", "OFF"][i % 8]).join(",");
         const csv = [
-          "January27 SHIFT SCHEDULE",
-          `SL NO,Emp Name,Designation,Emp ID,${daysHdr}`,
-          `1,Himadri Sarkar,Assistant Manager,200167,${sample1}`,
-          `4,Bishnu Sahu,Senior Engineer,200042,${sample2}`
+          `${monthNamesUpper[m - 1]},,,${days.join(",")}`,
+          `SL NO,Emp Name,Emp ID,${dows.join(",")}`,
+          `1,Himadri Sarkar,200167,${sample1}`,
+          `4,Bishnu Sahu,200042,${sample2}`
         ].join("\n");
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
@@ -1118,7 +1134,7 @@
         a.download = "shift_master_monthly_template.csv";
         a.click();
         URL.revokeObjectURL(url);
-        showToast("Template downloaded", "Full 31-day CSV template saved locally.", "success");
+        showToast("Template downloaded", "Monthly CSV template saved locally.", "success");
       });
 
       document.getElementById("uploadLeaveMeaningInput")?.addEventListener("input", (e) => {
@@ -1170,23 +1186,10 @@
             onMount: () => {
               document.getElementById("applyFixCellBtn").addEventListener("click", () => {
                 const chosen = document.getElementById("fixCellSelect").value;
-                // Update underlying matrix and re-run validation
-                const hdrRowIdx = state.uploadPreview.matrix.findIndex((mr) =>
-                  mr.some((c) => String(c).trim() === row.empId)
-                );
-                // Recompute using header col lookup via parser
-                if (state.uploadPreview.matrix) {
-                  // Find day column in header row
-                  for (let r = 0; r < state.uploadPreview.matrix.length; r++) {
-                    const mRow = state.uploadPreview.matrix[r];
-                    if (mRow && mRow.some((c) => String(c).trim() === "1") && mRow.some((c) => String(c).trim() === "2")) {
-                      const dayColIdx = mRow.findIndex((c) => String(c).trim() === String(day));
-                      if (dayColIdx !== -1 && hdrRowIdx !== -1) {
-                        state.uploadPreview.matrix[hdrRowIdx][dayColIdx] = chosen;
-                      }
-                      break;
-                    }
-                  }
+                const targetMatrixRow = state.uploadPreview.matrix?.[row.rowNum - 1];
+                const dayColIdx = state.uploadPreview.dayCols?.[day];
+                if (targetMatrixRow && dayColIdx !== undefined) {
+                  targetMatrixRow[dayColIdx] = chosen;
                 }
                 closeModal();
                 runParserAndSetPreview(

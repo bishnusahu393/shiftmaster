@@ -816,18 +816,20 @@
 
             return `
               <tr>
-                <td>
-                  <div style="font-weight:700;">${esc(mLabel)}</div>
-                  <div style="font-size:11.5px;color:var(--text-muted);">${esc(h.file_name)} (${esc(h.source_type)})</div>
+                <td data-label="Month & Source" class="cell-primary">
+                  <div style="min-width:0;">
+                    <div style="font-weight:700;">${esc(mLabel)}</div>
+                    <div style="font-size:11.5px;color:var(--text-muted);overflow-wrap:anywhere;">${esc(h.file_name)} (${esc(h.source_type)})</div>
+                  </div>
                 </td>
-                <td>${esc(h.uploaded_by)}</td>
-                <td class="tabular" style="font-size:12.5px;color:var(--text-secondary);">${esc(dtStr)}</td>
-                <td class="tabular" style="font-weight:600;">${h.employee_count}</td>
-                <td class="tabular">
+                <td data-label="Uploaded By">${esc(h.uploaded_by)}</td>
+                <td data-label="Date & Time" class="tabular" style="font-size:12.5px;color:var(--text-secondary);">${esc(dtStr)}</td>
+                <td data-label="Employees" class="tabular" style="font-weight:600;">${h.employee_count}</td>
+                <td data-label="Inserted / Updated" class="tabular">
                   <span style="color:var(--success);font-weight:700;">+${h.records_inserted}</span> /
                   <span style="color:var(--primary);font-weight:700;">↻${h.records_updated}</span>
                 </td>
-                <td>
+                <td data-label="Previous Backup">
                   ${
                     h.backup_id
                       ? `<button type="button" class="btn btn-secondary btn-sm" data-view-backup="${h.backup_id}">
@@ -836,7 +838,7 @@
                       : `<span style="color:var(--text-muted);font-size:12px;">No backup</span>`
                   }
                 </td>
-                <td><span class="status-pill ${statusCls}">${esc(h.status)}</span></td>
+                <td data-label="Status"><span class="status-pill ${statusCls}">${esc(h.status)}</span></td>
               </tr>
             `;
           })
@@ -864,27 +866,27 @@
             </div>
             <div class="card-body">
               <!-- Target Month & Year Controls -->
-              <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding:12px 14px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-color);">
-                <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;">
-                  <div class="form-group" style="min-width:140px;">
+              <div class="upload-controls-bar">
+                <div class="upload-month-year-group">
+                  <div class="form-group">
                     <label class="form-label" for="uploadMonthSelect">Schedule Month</label>
                     <select id="uploadMonthSelect" class="select">
                       ${monthNames.map((m, i) => `<option value="${i + 1}" ${selMonth === i + 1 ? "selected" : ""}>${m}</option>`).join("")}
                     </select>
                   </div>
-                  <div class="form-group" style="min-width:105px;">
+                  <div class="form-group">
                     <label class="form-label" for="uploadYearSelect">Year</label>
                     <select id="uploadYearSelect" class="select tabular">
                       ${[2025, 2026, 2027, 2028].map((y) => `<option value="${y}" ${selYear === y ? "selected" : ""}>${y}</option>`).join("")}
                     </select>
                   </div>
-                  <div style="padding-bottom:8px;">
+                  <div class="upload-days-pill-wrap">
                     <span class="shift-badge shift-A tabular">${validDaysInTarget} days in ${monthNames[selMonth - 1]} ${selYear}</span>
                   </div>
                 </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <div class="upload-sample-actions">
                   <button type="button" class="btn btn-secondary btn-sm" id="loadSampleFileBtn">
-                    <i data-lucide="sparkles"></i> Load Sample Jan 2027
+                    <i data-lucide="sparkles"></i> Load Sample Sheet
                   </button>
                   <button type="button" class="btn btn-secondary btn-sm" id="downloadTemplateBtn">
                     <i data-lucide="download"></i> CSV Template
@@ -909,14 +911,21 @@
                   `
                   : `
                     <div class="form-group">
-                      <label class="form-label" for="pasteScheduleInput">Paste Tabular Data (from Excel, Google Sheets, or CSV)</label>
-                      <textarea id="pasteScheduleInput" class="paste-textarea" placeholder="Example:&#10;January27 SHIFT SCHEDULE&#10;Emp ID&#9;1&#9;2&#9;3&#9;4&#9;5&#9;...&#9;31&#10;200167&#9;G&#9;G&#9;A&#9;A&#9;G&#9;...&#9;L&#10;200094&#9;C&#9;C&#9;OFF&#9;B&#9;B&#9;...&#9;L">${esc(state.uploadPasteText || "")}</textarea>
+                      <label class="form-label" for="pasteScheduleInput">Paste Tabular Data (Copy &amp; Paste Directly from Excel / Sheets / CSV)</label>
+                      <textarea id="pasteScheduleInput" class="paste-textarea" wrap="off" spellcheck="false" placeholder="Example (paste straight from Excel):&#10;DECEMBER&#9;&#9;&#9;1&#9;2&#9;3&#9;...&#9;31&#10;SL NO&#9;Emp Name&#9;Emp ID&#9;Tue&#9;Wed&#9;Thu&#9;...&#9;Thu&#10;1&#9;Bishnu Sahu&#9;200042&#9;A&#9;A&#9;C&#9;...&#9;C">${esc(state.uploadPasteText || "")}</textarea>
                     </div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap;">
-                      <span style="font-size:12px;color:var(--text-muted);">Supports tab-separated, comma-separated, or pipe-separated tables. Blank cells stay unassigned.</span>
-                      <button type="button" class="btn btn-primary" id="parsePastedBtn">
-                        <i data-lucide="table"></i> Parse &amp; Preview Table
-                      </button>
+                    <div class="paste-actions-bar">
+                      <span class="paste-helper-note">Paste directly from Excel (Month + 1–31, SL NO / Emp Name / Emp ID + Weekdays). Blank cells stay unassigned.</span>
+                      <div class="paste-action-buttons">
+                        ${
+                          state.uploadPasteText
+                            ? `<button type="button" class="btn btn-ghost btn-sm" id="clearPasteTextBtn">Clear Text</button>`
+                            : ""
+                        }
+                        <button type="button" class="btn btn-primary" id="parsePastedBtn">
+                          <i data-lucide="table"></i> Parse &amp; Preview Table
+                        </button>
+                      </div>
                     </div>
                   `
               }
@@ -924,16 +933,17 @@
               ${
                 upload
                   ? `
-                    <div style="margin-top:16px;padding:12px 14px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-color);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-                      <div style="display:flex;align-items:center;gap:12px;">
-                        <div style="width:38px;height:38px;border-radius:9px;background:${upload.hasBlockingErrors ? "var(--danger-bg)" : "var(--success-bg)"};color:${upload.hasBlockingErrors ? "var(--danger)" : "var(--success)"};display:grid;place-items:center;">
+                    <div class="upload-file-banner">
+                      <div class="upload-file-meta">
+                        <div class="upload-file-icon" style="background:${upload.hasBlockingErrors ? "var(--danger-bg)" : "var(--success-bg)"};color:${upload.hasBlockingErrors ? "var(--danger)" : "var(--success)"};">
                           <i data-lucide="${upload.hasBlockingErrors ? "shield-alert" : "file-check-2"}"></i>
                         </div>
-                        <div>
-                          <div style="font-weight:700;font-size:13.5px;">${esc(upload.fileName)}</div>
+                        <div style="min-width:0;">
+                          <div style="font-weight:700;font-size:13.5px;overflow-wrap:anywhere;">${esc(upload.fileName)}</div>
                           <div style="font-size:12px;color:var(--text-muted);">
                             ${upload.detectedFrom ? `Detected <strong>${esc(upload.monthLabel)}</strong> from ${esc(upload.detectedFrom)}` : `Target: <strong>${esc(upload.monthLabel)}</strong> (select manually if needed)`}
                             ${upload.ignoredRows.length ? ` • Ignored ${upload.ignoredRows.length} non-employee row(s)` : ""}
+                            ${upload.trailingOverflowCount ? ` • Ignored ${upload.trailingOverflowCount} trailing next-month column(s)` : ""}
                           </div>
                         </div>
                       </div>
@@ -959,6 +969,7 @@
               </div>
               <div style="padding:12px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--border-color);">
                 <ul style="margin:0;padding-left:18px;color:var(--text-secondary);line-height:1.65;">
+                  <li><strong>Plant Excel Layout:</strong> Supports merged month headers (e.g. <code>DECEMBER</code>) and split 2-row <code>SL NO / Emp Name / Emp ID</code> + weekday headers (Days 1–31).</li>
                   <li><strong>Emp ID Matching:</strong> Matches against Supabase <code>employees</code> and fetches names automatically. Unmatched IDs block publishing.</li>
                   <li><strong>Blank Cells:</strong> Remain unassigned (<code>—</code>) and are never converted to <code>OFF</code>.</li>
                   <li><strong>Calendar Validation:</strong> Checks days 1–28/29/30/31 including February &amp; leap years.</li>
@@ -1106,7 +1117,7 @@
             </div>
           </div>
           <div class="table-wrap">
-            <table class="data-table">
+            <table class="data-table responsive-cards-table">
               <thead>
                 <tr>
                   <th>Month &amp; Source</th>
