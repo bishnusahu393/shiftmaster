@@ -188,11 +188,32 @@
     const myTomorrowShift = getShift(me.id, addDaysIso(todayIso, 1));
     const myTiming = getShiftTiming(myTodayShift);
 
-    // Colleagues sharing the same shift today (excluding self)
-    const sameShiftToday = myTodayShift
+    const isWorkingShiftToday = Boolean(myTodayShift && myTodayShift !== "OFF" && myTodayShift !== "L");
+
+    // Colleagues sharing the same working shift today (excluding self)
+    const sameShiftToday = isWorkingShiftToday
       ? EMPLOYEES.filter((e) => e.id !== me.id && getShift(e.id, todayIso) === myTodayShift)
       : [];
     const activeCard = buildActiveMembersCardInner(app, now);
+
+    const restNotice =
+      myTodayShift === "L"
+        ? {
+            icon: "calendar-off",
+            title: "Approved Leave Today",
+            text: "You are on leave today. No working shift crew is assigned."
+          }
+        : myTodayShift === "OFF"
+          ? {
+              icon: "coffee",
+              title: "Weekly Off Today",
+              text: "Rest day — you are off duty with no active shift crew scheduled."
+            }
+          : {
+              icon: "calendar-clock",
+              title: "No Shift Assigned Today",
+              text: "No working shift has been assigned for you today."
+            };
 
     // Manpower counts for selectedDate
     const shiftOrder = [
@@ -285,54 +306,68 @@
         <div class="dashboard-top-grid">
           <section class="my-shift-card" aria-label="My Shift Today">
             <div class="my-shift-header">
-              <div>
+              <div class="my-shift-header-info">
                 <div class="my-shift-eyebrow">My Shift Today</div>
-                <h3 class="my-shift-emp-name">${esc(me.name)} <span class="tabular" style="font-weight:600;font-size:17px;color:#93c5fd;">(${esc(me.id)})</span></h3>
+                <h3 class="my-shift-emp-name">${esc(me.name)} <span class="my-shift-emp-code tabular">(${esc(me.id)})</span></h3>
                 <p class="my-shift-emp-meta">${esc(me.designation)} • ${esc(me.department)}</p>
               </div>
               <div class="my-shift-big-badge">
                 ${shiftBadge(myTodayShift, true)}
-                <span class="tabular" style="font-size:13px;font-weight:600;color:#f8fafc;margin-top:4px;">${esc(myTiming)}</span>
-                <span class="tabular" style="font-size:12px;color:#cbd5e1;">${esc(formatDisplayDate(todayIso))}</span>
+                <div class="my-shift-badge-details">
+                  <span class="my-shift-timing-text tabular">${esc(myTiming)}</span>
+                  <span class="my-shift-date-text tabular">${esc(formatDisplayDate(todayIso))}</span>
+                </div>
               </div>
             </div>
 
-            <div class="my-shift-colleagues-box">
-              <div class="my-shift-colleagues-head">
-                <span class="shift-metric-label" style="margin:0;">Working With You (${sameShiftToday.length})</span>
-                ${
-                  myTodayShift
-                    ? `<button type="button" class="btn btn-sm" style="min-height:28px;padding:4px 10px;font-size:12px;background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.18);" data-open-shift-modal="${myTodayShift}">
-                         View All
-                       </button>`
-                    : ""
-                }
-              </div>
-              <div class="my-shift-colleagues-chips">
-                ${
-                  sameShiftToday.length
-                    ? sameShiftToday
-                        .map(
-                          (c) => `
-                            <button type="button" class="my-shift-colleague-chip" data-open-emp-drawer="${esc(c.id)}" title="${esc(c.name)} (${esc(c.id)}) — ${esc(c.designation)}">
-                              <span class="avatar sm" style="width:24px;height:24px;font-size:10px;border-radius:6px;">${esc(initials(c.name))}</span>
-                              <span>${esc(c.name)}</span>
-                              <span class="tabular" style="color:#93c5fd;font-size:11px;">(${esc(c.id)})</span>
-                            </button>
-                          `
-                        )
-                        .join("")
-                    : `<span style="font-size:12.5px;color:#cbd5e1;">No other colleagues scheduled in this shift today.</span>`
-                }
-              </div>
-            </div>
+            ${
+              isWorkingShiftToday
+                ? `
+                  <div class="my-shift-colleagues-box">
+                    <div class="my-shift-colleagues-head">
+                      <span class="shift-metric-label" style="margin:0;">Working With You (${sameShiftToday.length})</span>
+                      <button type="button" class="btn btn-sm my-shift-view-all-btn" data-open-shift-modal="${myTodayShift}">
+                        View All
+                      </button>
+                    </div>
+                    <div class="my-shift-colleagues-chips">
+                      ${
+                        sameShiftToday.length
+                          ? sameShiftToday
+                              .map(
+                                (c) => `
+                                  <button type="button" class="my-shift-colleague-chip" data-open-emp-drawer="${esc(c.id)}" title="${esc(c.name)} (${esc(c.id)}) — ${esc(c.designation)}">
+                                    <span class="avatar sm" style="width:24px;height:24px;font-size:10px;border-radius:6px;">${esc(initials(c.name))}</span>
+                                    <span class="my-shift-chip-name">${esc(c.name)}</span>
+                                    <span class="tabular" style="color:#93c5fd;font-size:11px;flex-shrink:0;">(${esc(c.id)})</span>
+                                  </button>
+                                `
+                              )
+                              .join("")
+                          : `<span style="font-size:12.5px;color:#cbd5e1;">No other colleagues scheduled in this shift today.</span>`
+                      }
+                    </div>
+                  </div>
+                `
+                : `
+                  <div class="my-shift-rest-box">
+                    <div class="my-shift-rest-icon">
+                      <i data-lucide="${esc(restNotice.icon)}"></i>
+                    </div>
+                    <div class="my-shift-rest-copy">
+                      <div class="my-shift-rest-title">${esc(restNotice.title)}</div>
+                      <div class="my-shift-rest-text">${esc(restNotice.text)}</div>
+                    </div>
+                  </div>
+                `
+            }
 
             <div class="my-shift-footer">
-              <div>
+              <div class="my-shift-tomorrow-meta">
                 <div class="shift-metric-label" style="margin-bottom:2px;">Tomorrow's Shift</div>
                 <div class="tabular" style="font-size:12.5px;color:#cbd5e1;">${esc(formatDisplayDate(addDaysIso(todayIso, 1)))}</div>
               </div>
-              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div class="my-shift-tomorrow-value">
                 ${shiftBadge(myTomorrowShift)}
                 <span class="tabular" style="font-size:13px;font-weight:600;color:#ffffff;">${esc(getShiftTiming(myTomorrowShift))}</span>
               </div>
@@ -1475,7 +1510,7 @@
             <div class="card-header">
               <div>
                 <h3 class="card-title"><i data-lucide="user-cog" style="width:18px;height:18px;color:var(--primary);"></i> Employee Settings</h3>
-                <p class="card-subtitle">Personal view defaults, appearance, and alert preferences</p>
+                <p class="card-subtitle">Personal view defaults and appearance</p>
               </div>
             </div>
             <div class="card-body" style="display:flex;flex-direction:column;gap:18px;">
@@ -1506,39 +1541,6 @@
                   </div>
                   <label class="switch">
                     <input type="checkbox" id="settingDarkThemeToggle" ${s.theme === "dark" ? "checked" : ""} />
-                    <span class="slider"></span>
-                  </label>
-                </div>
-
-                <div class="setting-row">
-                  <div>
-                    <div style="font-weight:600;">Shift Change Alerts</div>
-                    <div style="font-size:12px;color:var(--text-muted);">Notify when an admin updates your assigned shift</div>
-                  </div>
-                  <label class="switch">
-                    <input type="checkbox" data-notif-pref="shiftChanges" ${s.notifications.shiftChanges ? "checked" : ""} />
-                    <span class="slider"></span>
-                  </label>
-                </div>
-
-                <div class="setting-row">
-                  <div>
-                    <div style="font-weight:600;">Monthly Roster Publication</div>
-                    <div style="font-size:12px;color:var(--text-muted);">Notify when next month's roster is published</div>
-                  </div>
-                  <label class="switch">
-                    <input type="checkbox" data-notif-pref="rosterPublished" ${s.notifications.rosterPublished ? "checked" : ""} />
-                    <span class="slider"></span>
-                  </label>
-                </div>
-
-                <div class="setting-row">
-                  <div>
-                    <div style="font-weight:600;">Shift Handover Reminders</div>
-                    <div style="font-size:12px;color:var(--text-muted);">15-minute pre-handover checklist prompt</div>
-                  </div>
-                  <label class="switch">
-                    <input type="checkbox" data-notif-pref="handoverReminders" ${s.notifications.handoverReminders ? "checked" : ""} />
                     <span class="slider"></span>
                   </label>
                 </div>

@@ -1076,6 +1076,10 @@ a {
   margin-bottom: 24px;
 }
 
+.dashboard-top-grid > * {
+  min-width: 0;
+}
+
 .my-shift-card {
   background: linear-gradient(135deg, #0f1d36 0%, #172e54 100%);
   color: #ffffff;
@@ -1087,6 +1091,8 @@ a {
   flex-direction: column;
   justify-content: space-between;
   gap: 20px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .my-shift-header {
@@ -1095,6 +1101,11 @@ a {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+}
+
+.my-shift-header-info {
+  min-width: 0;
+  flex: 1 1 210px;
 }
 
 .my-shift-eyebrow {
@@ -1111,6 +1122,15 @@ a {
   font-size: 22px;
   font-weight: 700;
   color: #ffffff;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.my-shift-emp-code {
+  font-weight: 600;
+  font-size: 17px;
+  color: #93c5fd;
+  white-space: nowrap;
 }
 
 .my-shift-emp-meta {
@@ -1123,7 +1143,28 @@ a {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  text-align: right;
   gap: 4px;
+  flex-shrink: 0;
+}
+
+.my-shift-badge-details {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.my-shift-timing-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.my-shift-date-text {
+  font-size: 12px;
+  color: #cbd5e1;
 }
 
 .my-shift-metrics {
@@ -1164,8 +1205,22 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 10px;
+}
+
+.my-shift-view-all-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.my-shift-view-all-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .my-shift-colleagues-chips {
@@ -1178,6 +1233,8 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  max-width: 100%;
+  min-height: 34px;
   padding: 5px 10px 5px 6px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1188,9 +1245,60 @@ a {
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
+.my-shift-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .my-shift-colleague-chip:hover {
   background: rgba(37, 99, 235, 0.32);
   border-color: rgba(147, 197, 253, 0.45);
+}
+
+.my-shift-rest-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.my-shift-rest-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(251, 146, 60, 0.16);
+  border: 1px solid rgba(251, 146, 60, 0.3);
+  color: #fdba74;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.my-shift-rest-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.my-shift-rest-copy {
+  min-width: 0;
+}
+
+.my-shift-rest-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.my-shift-rest-text {
+  font-size: 12.5px;
+  color: #cbd5e1;
+  margin-top: 2px;
+  line-height: 1.4;
 }
 
 .my-shift-footer {
@@ -1201,6 +1309,18 @@ a {
   flex-wrap: wrap;
   padding-top: 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.my-shift-tomorrow-meta {
+  min-width: 0;
+}
+
+.my-shift-tomorrow-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .avatar-stack {
@@ -2324,14 +2444,14 @@ a {
     font-size: 19px;
   }
   .my-shift-card {
-    padding: 18px 16px;
-    gap: 16px;
+    padding: 16px;
+    gap: 14px;
   }
   .my-shift-emp-name {
     font-size: 19px;
   }
-  .my-shift-big-badge {
-    align-items: flex-start;
+  .my-shift-emp-code {
+    font-size: 15px;
   }
   .card-header,
   .card-body {
@@ -2499,6 +2619,55 @@ a {
     min-width: 142px;
     max-width: 142px;
     padding: 6px 8px;
+  }
+}
+
+@media (max-width: 540px) {
+  .my-shift-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .my-shift-header-info {
+    flex: none;
+  }
+  .my-shift-big-badge {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .my-shift-badge-details {
+    align-items: flex-end;
+    text-align: right;
+    margin-top: 0;
+  }
+  .my-shift-colleagues-box,
+  .my-shift-rest-box {
+    padding: 12px;
+  }
+  .my-shift-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .my-shift-tomorrow-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .my-shift-tomorrow-value {
+    justify-content: space-between;
+    width: 100%;
   }
 }
 

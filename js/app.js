@@ -19,9 +19,38 @@
     { id: "settings", label: "Settings", icon: "settings", adminOnly: false, section: "Settings" }
   ];
 
+  const THEME_STORAGE_KEY = "shift_master_theme";
+  const DEFAULT_EMP_STORAGE_KEY = "shift_master_default_emp";
+
+  function readStoredValue(key) {
+    try {
+      return global.localStorage ? global.localStorage.getItem(key) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeStoredValue(key, value) {
+    try {
+      if (global.localStorage) {
+        global.localStorage.setItem(key, value);
+      }
+    } catch (_) {}
+  }
+
   // Deep-clone initial mutable state (anchored dynamically to today's local date)
   const initialNow = new Date();
   const initialTodayIso = DATA.getTodayIso(initialNow);
+  const initialSettings = JSON.parse(JSON.stringify(DATA.INITIAL_SETTINGS));
+  const savedTheme = readStoredValue(THEME_STORAGE_KEY);
+  if (savedTheme === "dark" || savedTheme === "light") {
+    initialSettings.theme = savedTheme;
+  }
+  const savedDefaultEmp = readStoredValue(DEFAULT_EMP_STORAGE_KEY);
+  if (savedDefaultEmp && DATA.EMPLOYEES.some((e) => e.id === savedDefaultEmp)) {
+    initialSettings.defaultEmployeeId = savedDefaultEmp;
+  }
+  document.documentElement.setAttribute("data-theme", initialSettings.theme);
 
   const state = {
     role: "employee", // "employee" | "admin"
@@ -44,7 +73,7 @@
     publishedMonths: new Set(["2026-12"]),
     notifications: JSON.parse(JSON.stringify(DATA.INITIAL_NOTIFICATIONS)),
     shiftChanges: JSON.parse(JSON.stringify(DATA.INITIAL_SHIFT_CHANGES)),
-    settings: JSON.parse(JSON.stringify(DATA.INITIAL_SETTINGS)),
+    settings: initialSettings,
     uploadInputMode: "file",
     uploadTargetMonth: initialNow.getMonth() + 1,
     uploadTargetYear: initialNow.getFullYear(),
@@ -1425,6 +1454,7 @@
     if (state.activePage === "settings") {
       document.getElementById("settingDefaultEmp")?.addEventListener("change", (e) => {
         state.settings.defaultEmployeeId = e.target.value;
+        writeStoredValue(DEFAULT_EMP_STORAGE_KEY, e.target.value);
         const emp = DATA.EMPLOYEES.find((x) => x.id === e.target.value);
         showToast("Default employee updated", `Dashboard "My Shift" now previews ${emp?.name || "selected employee"}.`, "success");
         renderCurrentPage();
@@ -1433,14 +1463,6 @@
       document.getElementById("settingDarkThemeToggle")?.addEventListener("change", (e) => {
         setTheme(e.target.checked ? "dark" : "light");
         renderCurrentPage();
-      });
-
-      document.querySelectorAll("[data-notif-pref]").forEach((chk) => {
-        chk.addEventListener("change", (e) => {
-          const key = chk.getAttribute("data-notif-pref");
-          state.settings.notifications[key] = e.target.checked;
-          showToast("Preference saved", "Notification preference updated in local session.", "info");
-        });
       });
 
       document.getElementById("adminSettingsForm")?.addEventListener("submit", async (e) => {
@@ -1594,6 +1616,7 @@
 
   function setTheme(theme) {
     state.settings.theme = theme === "dark" ? "dark" : "light";
+    writeStoredValue(THEME_STORAGE_KEY, state.settings.theme);
     document.documentElement.setAttribute("data-theme", state.settings.theme);
     renderShellChrome();
   }
