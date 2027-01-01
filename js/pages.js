@@ -20,12 +20,24 @@
       .join("");
   }
 
-  function shiftBadge(code, large = false) {
+  function shiftBadge(code, large = false, emptyLabel = "Schedule Not Available") {
     if (!code) {
-      return `<span class="shift-badge shift-BLANK ${large ? "lg" : ""}">Unassigned</span>`;
+      return `<span class="shift-badge shift-BLANK ${large ? "lg" : ""}">${esc(emptyLabel)}</span>`;
     }
-    const label = code === "OFF" ? "OFF" : code === "L" ? "L (Leave)" : `${code} Shift`;
-    return `<span class="shift-badge shift-${esc(code)} ${large ? "lg" : ""}">${esc(label)}</span>`;
+    const raw = String(code).trim();
+    if (raw.includes("+")) {
+      const dataMod = global.SHIFT_MASTER_DATA;
+      const parts = dataMod && typeof dataMod.splitShiftComponents === "function"
+        ? dataMod.splitShiftComponents(raw)
+        : raw.split("+").map((p) => p.trim().toUpperCase()).filter(Boolean);
+      if (parts.length > 1) {
+        return `<span class="shift-badge-group">${parts
+          .map((p) => shiftBadge(p, large, emptyLabel))
+          .join("")}</span>`;
+      }
+    }
+    const label = raw === "OFF" ? "OFF" : raw === "L" ? "L (Leave)" : `${raw} Shift`;
+    return `<span class="shift-badge shift-${esc(raw)} ${large ? "lg" : ""}">${esc(label)}</span>`;
   }
 
   function statusPill(status) {
@@ -34,7 +46,8 @@
   }
 
   function formatDisplayDate(iso) {
-    const [y, m, d] = iso.split("-").map(Number);
+    const [y, m, d] = String(iso || "").split("-").map(Number);
+    if (!y || !m || !d) return "—";
     const dt = new Date(Date.UTC(y, m - 1, d));
     return dt.toLocaleDateString("en-US", {
       weekday: "short",
@@ -46,41 +59,11 @@
   }
 
   function addDaysIso(iso, delta) {
-    const [y, m, d] = iso.split("-").map(Number);
-    const dt = new Date(Date.UTC(y, m - 1, d + delta));
-    return dt.toISOString().slice(0, 10);
-  }
-
-  function parseTimeToMins(str) {
-    const m = String(str || "").trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-    if (!m) return null;
-    let h = parseInt(m[1], 10);
-    const min = parseInt(m[2], 10);
-    const mer = m[3].toUpperCase();
-    if (mer === "AM" && h === 12) h = 0;
-    if (mer === "PM" && h !== 12) h += 12;
-    return h * 60 + min;
-  }
-
-  function isTimeInRange(mins, rangeStr, fallbackStart, fallbackEnd) {
-    const parts = String(rangeStr || "").split(/[–-]/);
-    const start = parts.length === 2 ? parseTimeToMins(parts[0]) : null;
-    const end = parts.length === 2 ? parseTimeToMins(parts[1]) : null;
-    const s = start !== null ? start : fallbackStart;
-    const e = end !== null ? end : fallbackEnd;
-    if (s <= e) return mins >= s && mins < e;
-    return mins >= s || mins < e;
+    return global.SHIFT_MASTER_DATA.addDaysIso(iso, delta);
   }
 
   function getActiveShiftsAtTime(dateObj, shiftTimings) {
-    const mins = dateObj.getHours() * 60 + dateObj.getMinutes();
-    const t = shiftTimings || {};
-    const active = [];
-    if (isTimeInRange(mins, t.A, 360, 840)) active.push("A");   // 06:00 AM - 02:00 PM
-    if (isTimeInRange(mins, t.B, 840, 1320)) active.push("B");  // 02:00 PM - 10:00 PM
-    if (isTimeInRange(mins, t.C, 1320, 360)) active.push("C");  // 10:00 PM - 06:00 AM
-    if (isTimeInRange(mins, t.G, 540, 1080)) active.push("G");  // 09:00 AM - 06:00 PM
-    return active;
+    return global.SHIFT_MASTER_DATA.getActiveShiftsAtTime(dateObj, shiftTimings);
   }
 
   function getLiveRosterIso(now = new Date()) {
@@ -88,7 +71,7 @@
   }
 
   function getTimeGreeting(now = new Date()) {
-    const h = now.getHours();
+    const h = global.SHIFT_MASTER_DATA.getIstParts(now).hour;
     if (h < 12) return "Good morning";
     if (h < 17) return "Good afternoon";
     return "Good evening";
@@ -96,30 +79,45 @@
 
   function buildActiveMembersCardInner(app, now = new Date()) {
     const { state, getShift, getShiftTiming } = app;
-    const { EMPLOYEES } = global.SHIFT_MASTER_DATA;
+    const { EMPLOYEES, formatIstTime, resolveEmployeeShiftState } = global.SHIFT_MASTER_DATA;
 
     const liveIso = getLiveRosterIso(now);
-    const viewTimeLabel = now.toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit"
+    const viewTimeLabel = `${formatIstTime(now)} IST`;
+    const activeSlots = getActiveShiftsAtTime(now, state.settings.shiftTimings);
+    const activeSlotOrder = new Map();
+    activeSlots.forEach((slot, idx) => {
+      activeSlotOrder.set(`${slot.code}|${slot.rosterDate}`, idx);
     });
-    const activeShiftCodes = getActiveShiftsAtTime(now, state.settings.shiftTimings);
+
     const activeMembersNow = EMPLOYEES
-      .map((emp) => ({ emp, shift: getShift(emp.id, liveIso) }))
-      .filter((item) => activeShiftCodes.includes(item.shift))
-      .sort((a, b) => activeShiftCodes.indexOf(a.shift) - activeShiftCodes.indexOf(b.shift) || (a.emp.sl || 0) - (b.emp.sl || 0));
+      .map((emp) => {
+        const empState = resolveEmployeeShiftState(emp.id, now, getShift, state.settings.shiftTimings);
+        return { emp, empState };
+      })
+      .filter(({ empState }) => empState.isOnDuty)
+      .sort((a, b) => {
+        const orderA = activeSlotOrder.get(`${a.empState.shiftCode}|${a.empState.rosterDate}`) ?? 99;
+        const orderB = activeSlotOrder.get(`${b.empState.shiftCode}|${b.empState.rosterDate}`) ?? 99;
+        return orderA - orderB || (a.emp.sl || 0) - (b.emp.sl || 0);
+      });
+
+    const uniqueActiveCodes = [];
+    activeSlots.forEach((s) => {
+      if (!uniqueActiveCodes.includes(s.code)) uniqueActiveCodes.push(s.code);
+    });
+
+    const activeShiftKey = `${liveIso}|${activeSlots.map((s) => `${s.code}@${s.rosterDate}`).join(",")}`;
 
     return {
-      activeShiftKey: `${liveIso}|${activeShiftCodes.join(",")}`,
+      activeShiftKey,
       html: `
         <div class="card-header">
           <div>
             <h3 class="card-title"><i data-lucide="clock" style="width:17px;height:17px;color:var(--success);"></i> Active Members Now</h3>
-            <p class="card-subtitle tabular">${activeMembersNow.length} member${activeMembersNow.length === 1 ? "" : "s"} on duty at <strong id="activeMembersLiveTime" style="color:var(--text-primary);">${esc(viewTimeLabel)}</strong> (${activeShiftCodes.length ? activeShiftCodes.map((c) => c + " Shift").join(" & ") : "No active shift"})</p>
+            <p class="card-subtitle tabular">${activeMembersNow.length} member${activeMembersNow.length === 1 ? "" : "s"} on duty at <strong id="activeMembersLiveTime" style="color:var(--text-primary);">${esc(viewTimeLabel)}</strong> (${uniqueActiveCodes.length ? uniqueActiveCodes.map((c) => c + " Shift").join(" & ") : "No active shift"})</p>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            ${activeShiftCodes.map((c) => shiftBadge(c)).join("")}
+            ${uniqueActiveCodes.map((c) => shiftBadge(c)).join("")}
           </div>
         </div>
         <div class="card-body">
@@ -127,7 +125,8 @@
             ${
               activeMembersNow.length
                 ? activeMembersNow
-                    .map(({ emp: c, shift: sh }) => {
+                    .map(({ emp: c, empState }) => {
+                      const sh = empState.shiftCode;
                       const avatarColor =
                         sh === "A"
                           ? "var(--shift-a-solid)"
@@ -149,7 +148,7 @@
                           <div class="colleague-right">
                             <div class="colleague-shift-meta">
                               ${shiftBadge(sh)}
-                              <div class="tabular colleague-shift-time">${esc(getShiftTiming(sh))}</div>
+                              <div class="tabular colleague-shift-time">${esc(empState.timing)}${empState.isCombinedShift ? ` • Double (${esc(empState.assignedCode)})` : ""}${empState.isOvernightCarryover ? ` • Roster: ${esc(formatDisplayDate(empState.rosterDate))}` : ""}</div>
                             </div>
                             ${
                               telHref
@@ -176,7 +175,14 @@
      ------------------------------------------------------------------------ */
   function renderDashboard(app) {
     const { state, getShift, getShiftTiming, getEmployeesForDateByShift } = app;
-    const { EMPLOYEES, getTodayIso } = global.SHIFT_MASTER_DATA;
+    const {
+      EMPLOYEES,
+      getTodayIso,
+      resolveEmployeeShiftState,
+      shiftContainsComponent,
+      splitShiftComponents,
+      formatCombinedTiming
+    } = global.SHIFT_MASTER_DATA;
 
     const now = new Date();
     const todayIso = getTodayIso(now);
@@ -184,15 +190,13 @@
     const isToday = selectedDate === todayIso;
 
     const me = EMPLOYEES.find((e) => e.id === state.settings.defaultEmployeeId) || EMPLOYEES[1];
-    const myTodayShift = getShift(me.id, todayIso);
-    const myTomorrowShift = getShift(me.id, addDaysIso(todayIso, 1));
-    const myTiming = getShiftTiming(myTodayShift);
+    const myState = resolveEmployeeShiftState(me.id, now, getShift, state.settings.shiftTimings);
+    const myTodayShift = myState.shiftCode;
+    const crewTargetShift = myState.activeComponent || myTodayShift;
 
-    const isWorkingShiftToday = Boolean(myTodayShift && myTodayShift !== "OFF" && myTodayShift !== "L");
-
-    // Colleagues sharing the same working shift today (excluding self)
-    const sameShiftToday = isWorkingShiftToday
-      ? EMPLOYEES.filter((e) => e.id !== me.id && getShift(e.id, todayIso) === myTodayShift)
+    // Colleagues sharing the active (or scheduled) working component on the active roster date (excluding self)
+    const sameShiftToday = myState.isWorkingShift && crewTargetShift
+      ? EMPLOYEES.filter((e) => e.id !== me.id && shiftContainsComponent(getShift(e.id, myState.rosterDate), crewTargetShift))
       : [];
     const activeCard = buildActiveMembersCardInner(app, now);
 
@@ -200,22 +204,30 @@
       myTodayShift === "L"
         ? {
             icon: "calendar-off",
-            title: "Approved Leave Today",
-            text: "You are on leave today. No working shift crew is assigned."
+            title: "Approved Leave",
+            text: `You are on approved leave for ${formatDisplayDate(myState.rosterDate)}. No working shift crew is assigned.`
           }
         : myTodayShift === "OFF"
           ? {
               icon: "coffee",
-              title: "Weekly Off Today",
-              text: "Rest day — you are off duty with no active shift crew scheduled."
+              title: "Weekly Off",
+              text: `Rest day (${formatDisplayDate(myState.rosterDate)}) — you are off duty with no active shift crew scheduled.`
             }
           : {
               icon: "calendar-clock",
-              title: "No Shift Assigned Today",
-              text: "No working shift has been assigned for you today."
+              title: "Schedule Not Available",
+              text: `No shift schedule has been published for ${formatDisplayDate(myState.rosterDate)}.`
             };
 
-    // Manpower counts for selectedDate
+    const statusBadgeClass = myState.isOnDuty
+      ? "status-on-duty"
+      : myState.isMissing
+        ? "status-missing"
+        : myState.isWorkingShift
+          ? "status-upcoming"
+          : "status-rest";
+
+    // Manpower counts for selectedDate (uses live night-shift continuity when viewing Today)
     const shiftOrder = [
       { code: "A", title: "A Shift", sub: getShiftTiming("A") },
       { code: "B", title: "B Shift", sub: getShiftTiming("B") },
@@ -225,9 +237,16 @@
       { code: "L", title: "Leave", sub: getShiftTiming("L") }
     ];
 
+    const scheduledHeadcount = EMPLOYEES.filter((emp) => {
+      const sh = isToday
+        ? resolveEmployeeShiftState(emp.id, now, getShift, state.settings.shiftTimings).shiftCode
+        : getShift(emp.id, selectedDate);
+      return Boolean(sh);
+    }).length;
+
     const manpowerCardsHtml = shiftOrder
       .map((s) => {
-        const emps = getEmployeesForDateByShift(selectedDate, s.code);
+        const emps = getEmployeesForDateByShift(selectedDate, s.code, isToday ? now : null);
         return `
           <button type="button" class="manpower-card card-${s.code}" data-open-shift-modal="${s.code}">
             <div class="manpower-top">
@@ -245,12 +264,20 @@
       })
       .join("");
 
-    // Daily Schedule Table rows (filtered by search & shift)
+    // Daily Schedule Table rows (filtered by search & shift component membership)
     const q = state.dashboardSearch.trim().toLowerCase();
     const sf = state.dashboardShiftFilter;
-    const dailyRows = EMPLOYEES.filter((emp) => {
-      const sh = getShift(emp.id, selectedDate);
-      if (sf !== "ALL" && sh !== sf) return false;
+    const dailyRows = EMPLOYEES.map((emp) => {
+      const empState = isToday
+        ? resolveEmployeeShiftState(emp.id, now, getShift, state.settings.shiftTimings)
+        : null;
+      const sh = empState
+        ? (empState.isOvernightCarryover ? empState.shiftCode : empState.assignedCode)
+        : getShift(emp.id, selectedDate);
+      const effectiveComps = splitShiftComponents(sh);
+      return { emp, empState, sh, effectiveComps };
+    }).filter(({ emp, effectiveComps }) => {
+      if (sf !== "ALL" && !effectiveComps.includes(sf)) return false;
       if (q && !emp.name.toLowerCase().includes(q) && !emp.id.includes(q) && !emp.department.toLowerCase().includes(q)) {
         return false;
       }
@@ -259,8 +286,15 @@
 
     const dailyTableHtml = dailyRows.length
       ? dailyRows
-          .map((emp) => {
-            const sh = getShift(emp.id, selectedDate);
+          .map(({ emp, empState, sh }) => {
+            const rosterTag = empState && empState.isOvernightCarryover
+              ? `<span class="tabular" style="display:block;font-size:11px;color:var(--text-muted);margin-top:3px;">Roster: ${esc(formatDisplayDate(empState.rosterDate))}</span>`
+              : empState && empState.isCombinedShift && empState.isOnDuty
+                ? `<span class="tabular" style="display:block;font-size:11px;color:var(--primary);margin-top:3px;">Active Now: ${esc(empState.shiftName)}</span>`
+                : "";
+            const timingText = sh
+              ? (sh.includes("+") ? formatCombinedTiming(sh, state.settings.shiftTimings) : getShiftTiming(sh))
+              : "Schedule Not Available";
             return `
               <tr data-open-emp-drawer="${emp.id}" style="cursor:pointer;">
                 <td data-label="Employee ID" class="tabular" style="font-weight:600;color:var(--text-secondary);">${esc(emp.id)}</td>
@@ -272,8 +306,8 @@
                 </td>
                 <td data-label="Department">${esc(emp.department)}</td>
                 <td data-label="Designation" style="color:var(--text-secondary);">${esc(emp.designation)}</td>
-                <td data-label="Shift">${shiftBadge(sh)}</td>
-                <td data-label="Timing" class="tabular" style="color:var(--text-secondary);font-size:12.5px;">${esc(getShiftTiming(sh))}</td>
+                <td data-label="Shift">${shiftBadge(sh)}${rosterTag}</td>
+                <td data-label="Timing" class="tabular" style="color:var(--text-secondary);font-size:12.5px;">${esc(timingText)}</td>
                 <td data-label="Status">${statusPill(emp.status)}</td>
               </tr>
             `;
@@ -302,31 +336,65 @@
           </div>
         </div>
 
-        <!-- My Shift Today + Who's Working With You -->
+        <!-- My Shift Today + Active Members Now -->
         <div class="dashboard-top-grid">
           <section class="my-shift-card" aria-label="My Shift Today">
             <div class="my-shift-header">
               <div class="my-shift-header-info">
-                <div class="my-shift-eyebrow">My Shift Today</div>
+                <div class="my-shift-eyebrow-row">
+                  <span class="my-shift-eyebrow">${myState.isOnDuty ? "Currently Working" : "My Shift Today"}</span>
+                  ${myState.isCombinedShift ? `<span class="my-shift-type-pill">${esc(myState.shiftTypeLabel)}</span>` : ""}
+                  <span class="my-shift-status-pill ${statusBadgeClass}">${esc(myState.statusLabel)}</span>
+                </div>
                 <h3 class="my-shift-emp-name">${esc(me.name)} <span class="my-shift-emp-code tabular">(${esc(me.id)})</span></h3>
                 <p class="my-shift-emp-meta">${esc(me.designation)} • ${esc(me.department)}</p>
               </div>
               <div class="my-shift-big-badge">
-                ${shiftBadge(myTodayShift, true)}
+                ${shiftBadge(myState.isOvernightCarryover ? myTodayShift : (myState.assignedCode || myTodayShift), true)}
                 <div class="my-shift-badge-details">
-                  <span class="my-shift-timing-text tabular">${esc(myTiming)}</span>
-                  <span class="my-shift-date-text tabular">${esc(formatDisplayDate(todayIso))}</span>
+                  <span class="my-shift-timing-text tabular">${esc(myState.timing)}</span>
+                  ${
+                    myState.isWorkingShift
+                      ? `<span class="my-shift-start-end tabular">Start: ${esc(myState.startTime)} • End: ${esc(myState.endTime)}</span>`
+                      : ""
+                  }
+                  <span class="my-shift-date-text tabular">Roster Date: ${esc(formatDisplayDate(myState.rosterDate))}</span>
                 </div>
               </div>
             </div>
 
             ${
-              isWorkingShiftToday
+              myState.isCombinedShift
+                ? `
+                  <div class="my-shift-double-bar">
+                    <div class="my-shift-double-item">
+                      <span class="shift-metric-label">Assigned Shifts</span>
+                      <strong class="tabular">${esc(myState.assignedComponents.join(" + "))}</strong>
+                    </div>
+                    <div class="my-shift-double-item">
+                      <span class="shift-metric-label">Shift Type</span>
+                      <strong>${esc(myState.shiftTypeLabel)}</strong>
+                    </div>
+                    <div class="my-shift-double-item">
+                      <span class="shift-metric-label">Total Assigned Shifts</span>
+                      <strong class="tabular">${myState.totalAssignedShifts}</strong>
+                    </div>
+                    <div class="my-shift-double-item">
+                      <span class="shift-metric-label">${myState.isOnDuty ? "Active Component" : "Next Component"}</span>
+                      <strong>${esc(myState.isOnDuty ? myState.shiftName : (myState.nextTodayComponent ? `${myState.nextTodayComponent.name} (${myState.nextTodayComponent.startTime})` : "All Completed"))}</strong>
+                    </div>
+                  </div>
+                `
+                : ""
+            }
+
+            ${
+              myState.isWorkingShift
                 ? `
                   <div class="my-shift-colleagues-box">
                     <div class="my-shift-colleagues-head">
-                      <span class="shift-metric-label" style="margin:0;">Working With You (${sameShiftToday.length})</span>
-                      <button type="button" class="btn btn-sm my-shift-view-all-btn" data-open-shift-modal="${myTodayShift}">
+                      <span class="shift-metric-label" style="margin:0;">Working With You${crewTargetShift ? ` — ${esc(crewTargetShift)} Shift` : ""} (${sameShiftToday.length})</span>
+                      <button type="button" class="btn btn-sm my-shift-view-all-btn" data-open-shift-modal="${esc(crewTargetShift)}" data-open-shift-date="${esc(myState.rosterDate)}">
                         View All
                       </button>
                     </div>
@@ -344,13 +412,13 @@
                                 `
                               )
                               .join("")
-                          : `<span style="font-size:12.5px;color:#cbd5e1;">No other colleagues scheduled in this shift today.</span>`
+                          : `<span style="font-size:12.5px;color:#cbd5e1;">No other colleagues scheduled in ${esc(crewTargetShift)} Shift on ${esc(formatDisplayDate(myState.rosterDate))}.</span>`
                       }
                     </div>
                   </div>
                 `
                 : `
-                  <div class="my-shift-rest-box">
+                  <div class="my-shift-rest-box ${myState.isMissing ? "is-missing" : ""}">
                     <div class="my-shift-rest-icon">
                       <i data-lucide="${esc(restNotice.icon)}"></i>
                     </div>
@@ -364,12 +432,12 @@
 
             <div class="my-shift-footer">
               <div class="my-shift-tomorrow-meta">
-                <div class="shift-metric-label" style="margin-bottom:2px;">Tomorrow's Shift</div>
-                <div class="tabular" style="font-size:12.5px;color:#cbd5e1;">${esc(formatDisplayDate(addDaysIso(todayIso, 1)))}</div>
+                <div class="shift-metric-label" style="margin-bottom:2px;">Next Scheduled Shift</div>
+                <div class="tabular" style="font-size:12.5px;color:#cbd5e1;">${esc(formatDisplayDate(myState.nextShiftDate))}</div>
               </div>
               <div class="my-shift-tomorrow-value">
-                ${shiftBadge(myTomorrowShift)}
-                <span class="tabular" style="font-size:13px;font-weight:600;color:#ffffff;">${esc(getShiftTiming(myTomorrowShift))}</span>
+                ${shiftBadge(myState.nextShiftCode)}
+                <span class="tabular" style="font-size:13px;font-weight:600;color:#ffffff;">${esc(myState.nextShiftTiming)}</span>
               </div>
             </div>
           </section>
@@ -383,7 +451,7 @@
         <!-- Today's Manpower + Date Navigation -->
         <div class="section-bar">
           <div>
-            <h3>${isToday ? "Today's Manpower" : "Daily Manpower"} <span style="font-weight:500;color:var(--text-muted);font-size:13.5px;">— ${esc(formatDisplayDate(selectedDate))}</span></h3>
+            <h3>${isToday ? "Today's Manpower" : "Daily Manpower"} <span style="font-weight:500;color:var(--text-muted);font-size:13.5px;">— ${esc(formatDisplayDate(selectedDate))} (${scheduledHeadcount}/${EMPLOYEES.length} employees)</span></h3>
           </div>
           <div class="date-nav-group" role="group" aria-label="Date navigation">
             <button type="button" class="btn btn-ghost btn-sm" id="dashPrevDayBtn">
@@ -453,7 +521,7 @@
      ------------------------------------------------------------------------ */
   function renderRoster(app) {
     const { state, getShift } = app;
-    const { EMPLOYEES, daysInMonth, toIso, getTodayIso } = global.SHIFT_MASTER_DATA;
+    const { EMPLOYEES, daysInMonth, toIso, getTodayIso, shiftContainsComponent } = global.SHIFT_MASTER_DATA;
     const todayIso = getTodayIso();
 
     const year = state.rosterYear;
@@ -473,10 +541,10 @@
         return false;
       }
       if (sf !== "ALL") {
-        // Keep employees who have at least one occurrence of this shift in the selected month
+        // Keep employees who have at least one occurrence of this shift component in the selected month
         let hasShift = false;
         for (let d = 1; d <= totalDays; d++) {
-          if (getShift(emp.id, toIso(year, month, d)) === sf) {
+          if (shiftContainsComponent(getShift(emp.id, toIso(year, month, d)), sf)) {
             hasShift = true;
             break;
           }
@@ -508,9 +576,10 @@
               const d = i + 1;
               const iso = toIso(year, month, d);
               const sh = getShift(emp.id, iso);
-              const cellCls = sh ? `cell-${sh}` : "cell-BLANK";
+              const isCombined = Boolean(sh && sh.includes("+"));
+              const cellCls = !sh ? "cell-BLANK" : isCombined ? "cell-COMBINED" : `cell-${sh}`;
               const cellText = sh || "—";
-              const dimmed = sf !== "ALL" && sh !== sf ? "dimmed" : "";
+              const dimmed = sf !== "ALL" && !shiftContainsComponent(sh, sf) ? "dimmed" : "";
               const isTodayCol = iso === todayIso ? "is-today-col" : "";
               return `
                 <td class="roster-cell ${cellCls} ${dimmed} ${isTodayCol}" data-roster-emp="${emp.id}" data-roster-date="${iso}" title="${esc(emp.name)} • ${iso}: ${sh || "Unassigned"}">
@@ -611,8 +680,8 @@
      ------------------------------------------------------------------------ */
   function renderEmployees(app) {
     const { state, getShift } = app;
-    const { EMPLOYEES, getTodayIso } = global.SHIFT_MASTER_DATA;
-    const todayIso = getTodayIso();
+    const { EMPLOYEES, resolveEmployeeShiftState } = global.SHIFT_MASTER_DATA;
+    const now = new Date();
 
     const q = state.empSearch.trim().toLowerCase();
 
@@ -626,8 +695,19 @@
     const rowsHtml = filtered.length
       ? filtered
           .map((e) => {
-            const todayShift = getShift(e.id, todayIso);
+            const empState = resolveEmployeeShiftState(e.id, now, getShift, state.settings.shiftTimings);
+            const displayShift = empState.isOvernightCarryover ? empState.shiftCode : empState.assignedCode;
             const telHref = String(e.phone || "").replace(/[^\d+]/g, "");
+            const statusNotes = [];
+            if (empState.isCombinedShift && !empState.isOvernightCarryover) {
+              statusNotes.push(empState.isOnDuty ? `Active: ${empState.shiftName}` : empState.statusLabel);
+            }
+            if (empState.isOvernightCarryover) {
+              statusNotes.push(`On Duty (Roster: ${formatDisplayDate(empState.rosterDate)})`);
+            }
+            const overnightNote = statusNotes.length
+              ? `<span class="tabular" style="display:block;font-size:11px;color:var(--text-muted);margin-top:3px;">${esc(statusNotes.join(" • "))}</span>`
+              : "";
             return `
               <tr>
                 <td data-label="Employee ID" class="tabular" style="font-weight:600;color:var(--text-secondary);">${esc(e.id)}</td>
@@ -651,7 +731,7 @@
                       : `<span style="color:var(--text-muted);">—</span>`
                   }
                 </td>
-                <td data-label="Today's Shift">${shiftBadge(todayShift)}</td>
+                <td data-label="Current Shift">${shiftBadge(displayShift)}${overnightNote}</td>
                 <td data-label="Actions" class="cell-actions" style="text-align:right;white-space:nowrap;">
                   ${
                     state.role === "admin"
@@ -701,7 +781,7 @@
                   <th>Department</th>
                   <th>Designation</th>
                   <th>Phone</th>
-                  <th>Today's Shift</th>
+                  <th>Current Shift</th>
                   <th style="text-align:right;">Actions</th>
                 </tr>
               </thead>
@@ -769,9 +849,9 @@
               let title = `${r.empName} • Day ${d}: Unassigned (blank)`;
 
               if (cell.status === "valid") {
-                cls = `cell-${cell.code}`;
+                cls = cell.isCombined ? "cell-COMBINED" : `cell-${cell.code}`;
                 text = cell.code;
-                title = `${r.empName} • Day ${d}: ${cell.code}`;
+                title = `${r.empName} • Day ${d}: ${cell.code}${cell.isCombined ? " (Double Shift)" : ""}`;
               } else if (cell.status === "invalid" || cell.status === "out_of_month") {
                 cls = "cell-invalid";
                 text = cell.code;
@@ -962,14 +1042,16 @@
             </div>
             <div class="card-body" style="display:flex;flex-direction:column;gap:12px;font-size:13px;">
               <div>
-                <strong>Shift Codes Recognized (Case-Insensitive):</strong>
+                <strong>Shift Codes &amp; Combined Shifts Recognized (Case-Insensitive):</strong>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
                   ${shiftBadge("A")} ${shiftBadge("B")} ${shiftBadge("C")} ${shiftBadge("G")} ${shiftBadge("OFF")} ${shiftBadge("L")}
+                  <span class="shift-badge cell-COMBINED" style="border-style:dashed;">A+B • B+C • C+A • A+G • G+B</span>
                 </div>
               </div>
               <div style="padding:12px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--border-color);">
                 <ul style="margin:0;padding-left:18px;color:var(--text-secondary);line-height:1.65;">
                   <li><strong>Plant Excel Layout:</strong> Supports merged month headers (e.g. <code>DECEMBER</code>) and split 2-row <code>SL NO / Emp Name / Emp ID</code> + weekday headers (Days 1–31).</li>
+                  <li><strong>Combined / Double Shifts:</strong> Splits codes like <code>A+B</code>, <code>A + B</code>, <code>a+b</code> into configured shifts. Rejects duplicates (<code>A+A</code>) and invalid mixes (<code>A+OFF</code>, <code>OFF+L</code>).</li>
                   <li><strong>Emp ID Matching:</strong> Matches against Supabase <code>employees</code> and fetches names automatically. Unmatched IDs block publishing.</li>
                   <li><strong>Blank Cells:</strong> Remain unassigned (<code>—</code>) and are never converted to <code>OFF</code>.</li>
                   <li><strong>Calendar Validation:</strong> Checks days 1–28/29/30/31 including February &amp; leap years.</li>
@@ -997,7 +1079,7 @@
                 <div class="stat-card">
                   <div class="stat-label">Total Employees</div>
                   <div class="stat-value tabular">${upload.stats.totalEmployees}</div>
-                  <div style="font-size:11.5px;color:var(--text-muted);">${upload.stats.matchedEmployees} matched in DB</div>
+                  <div style="font-size:11.5px;color:var(--text-muted);">${upload.stats.matchedEmployees} matched • ${upload.stats.combinedShiftCells || 0} double-shift cells</div>
                 </div>
                 <div class="stat-card">
                   <div class="stat-label">A / B / C Shifts</div>
@@ -1150,6 +1232,7 @@
     const selectedEmp = EMPLOYEES.find((e) => e.id === form.empId) || EMPLOYEES[0];
     const existingShift = getShift(selectedEmp.id, form.date);
     const shiftOptions = ["A", "B", "C", "G", "OFF", "L"];
+    const doubleShiftPresets = ["A+B", "B+C", "C+A", "A+G", "G+B", "A+C", "B+G", "C+G"];
 
     return `
       <div class="page-view">
@@ -1206,6 +1289,22 @@
                       )
                       .join("")}
                   </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label">Double / Combined Shift (Optional)</label>
+                  <div class="double-shift-presets">
+                    ${doubleShiftPresets
+                      .map(
+                        (opt) => `
+                          <button type="button" class="shift-radio-btn opt-COMBINED ${form.newShift === opt ? "selected" : ""}" data-sm-new-shift="${opt}">
+                            ${esc(opt)}
+                          </button>
+                        `
+                      )
+                      .join("")}
+                  </div>
+                  <input id="smCustomCombinedInput" class="input" type="text" value="${esc(form.newShift)}" placeholder="Or type shift / combined code (e.g. A+B, C+G)" style="margin-top:8px;text-transform:uppercase;" />
                 </div>
 
                 <div class="form-group">
@@ -1275,7 +1374,7 @@
      ------------------------------------------------------------------------ */
   function renderReports(app) {
     const { state, getShift } = app;
-    const { EMPLOYEES, daysInMonth, toIso } = global.SHIFT_MASTER_DATA;
+    const { EMPLOYEES, daysInMonth, toIso, splitShiftComponents } = global.SHIFT_MASTER_DATA;
 
     const year = state.reportsYear;
     const month = state.reportsMonth;
@@ -1290,10 +1389,12 @@
       const c = { A: 0, B: 0, C: 0, G: 0, OFF: 0, L: 0 };
       for (let d = 1; d <= totalDays; d++) {
         const sh = getShift(emp.id, toIso(year, month, d));
-        if (sh && c[sh] !== undefined) {
-          c[sh] += 1;
-          totalCounts[sh] += 1;
-        }
+        splitShiftComponents(sh).forEach((comp) => {
+          if (c[comp] !== undefined) {
+            c[comp] += 1;
+            totalCounts[comp] += 1;
+          }
+        });
       }
       return { emp, counts: c, workingDays: c.A + c.B + c.C + c.G };
     });
@@ -1438,13 +1539,30 @@
      7. NOTIFICATIONS PAGE
      ------------------------------------------------------------------------ */
   function renderNotifications(app) {
-    const { state } = app;
+    const { state, getShift } = app;
+    const { EMPLOYEES, resolveEmployeeShiftState } = global.SHIFT_MASTER_DATA;
+    const now = new Date();
+    const me = EMPLOYEES.find((e) => e.id === state.settings.defaultEmployeeId) || EMPLOYEES[1];
+    const myState = resolveEmployeeShiftState(me.id, now, getShift, state.settings.shiftTimings);
     const filter = state.notifFilter;
     const list = state.notifications.filter((n) => (filter === "unread" ? n.unread : true));
     const unreadCount = state.notifications.filter((n) => n.unread).length;
 
     return `
       <div class="page-view">
+        <section class="card" style="margin-bottom:16px;">
+          <div class="card-body" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--primary);margin-bottom:4px;">Current Active Shift Notice</div>
+              <div style="font-weight:700;font-size:14.5px;">${esc(me.name)} (${esc(me.id)}) — ${esc(myState.statusLabel)}</div>
+              <div style="font-size:12.5px;color:var(--text-muted);" class="tabular">
+                Roster Date: ${esc(formatDisplayDate(myState.rosterDate))} • Timing: ${esc(myState.timing)} • Next Scheduled: ${esc(formatDisplayDate(myState.nextShiftDate))} (${esc(myState.nextShiftName)})
+              </div>
+            </div>
+            <div>${shiftBadge(myState.shiftCode)}</div>
+          </div>
+        </section>
+
         <section class="card">
           <div class="card-header">
             <div>

@@ -520,13 +520,16 @@
   }
 
   function normalizeShiftCode(rawVal) {
+    if (global.SHIFT_MASTER_DATA && typeof global.SHIFT_MASTER_DATA.parseShiftAssignment === "function") {
+      return global.SHIFT_MASTER_DATA.parseShiftAssignment(rawVal);
+    }
     const trimmed = cleanCell(rawVal);
-    if (!trimmed) return { code: "", isBlank: true, isValid: true };
+    if (!trimmed) return { code: "", components: [], isBlank: true, isCombined: false, isValid: true, error: null };
     const upper = trimmed.toUpperCase();
     if (VALID_SHIFT_CODES.has(upper)) {
-      return { code: upper, isBlank: false, isValid: true };
+      return { code: upper, components: [upper], isBlank: false, isCombined: false, isValid: true, error: null };
     }
-    return { code: trimmed, isBlank: false, isValid: false };
+    return { code: trimmed, components: [], isBlank: false, isCombined: false, isValid: false, error: `Unknown shift code "${trimmed}"` };
   }
 
   /* ------------------------------------------------------------------------
@@ -581,6 +584,7 @@
       unmatchedEmpIds: [],
       duplicateEmpIds: [],
       shiftCounts: { A: 0, B: 0, C: 0, G: 0, OFF: 0, L: 0 },
+      combinedShiftCells: 0,
       blankCells: 0,
       invalidEntries: 0,
       outOfMonthEntries: 0,
@@ -651,21 +655,27 @@
         const parsed = normalizeShiftCode(rawCell);
         if (parsed.isBlank) {
           stats.blankCells++;
-          days[d] = { code: "", status: "blank" };
+          days[d] = { code: "", components: [], isCombined: false, status: "blank" };
         } else if (!parsed.isValid) {
           stats.invalidEntries++;
-          days[d] = { code: parsed.code, status: "invalid", error: `Unknown shift code "${parsed.code}" on Day ${d}` };
-          rowErrors.push(`Invalid code "${parsed.code}" on Day ${d}`);
+          const errMsg = parsed.error || `Unknown shift code "${parsed.code}" on Day ${d}`;
+          days[d] = { code: parsed.code, components: parsed.components || [], isCombined: Boolean(parsed.isCombined), status: "invalid", error: `${errMsg} (Day ${d})` };
+          rowErrors.push(`${errMsg} on Day ${d}`);
         } else {
-          stats.shiftCounts[parsed.code] = (stats.shiftCounts[parsed.code] || 0) + 1;
-          if (parsed.code === "L") stats.hasLeaveCodes = true;
-          days[d] = { code: parsed.code, status: "valid" };
+          const comps = parsed.components && parsed.components.length ? parsed.components : [parsed.code];
+          comps.forEach((comp) => {
+            stats.shiftCounts[comp] = (stats.shiftCounts[comp] || 0) + 1;
+            if (comp === "L") stats.hasLeaveCodes = true;
+          });
+          if (parsed.isCombined) stats.combinedShiftCells++;
+          days[d] = { code: parsed.code, components: comps, isCombined: Boolean(parsed.isCombined), status: "valid" };
 
           if (isMatched && !isDuplicate) {
             normalizedRecords.push({
               employee_id: dbEmp.id,
               shift_date: toIso(year, month, d),
-              shift_code: parsed.code
+              shift_code: parsed.code,
+              shift_components: comps
             });
           }
         }

@@ -4,11 +4,491 @@
    ========================================================================== */
 
 (function (global) {
+  const PLANT_TIMEZONE = "Asia/Kolkata";
+
+  function getIstParts(dateObj = new Date()) {
+    const dt = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    const fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: PLANT_TIMEZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    });
+    const parts = {};
+    fmt.formatToParts(dt).forEach((p) => {
+      if (p.type !== "literal") parts[p.type] = p.value;
+    });
+    const year = Number(parts.year);
+    const month = Number(parts.month);
+    const day = Number(parts.day);
+    const hour = Number(parts.hour) % 24;
+    const minute = Number(parts.minute);
+    const second = Number(parts.second);
+    return {
+      year,
+      month,
+      day,
+      hour,
+      minute,
+      second,
+      minutesOfDay: hour * 60 + minute,
+      isoDate: `${parts.year}-${parts.month}-${parts.day}`
+    };
+  }
+
   function getTodayIso(dateObj = new Date()) {
-    const y = dateObj.getFullYear();
-    const m = String(dateObj.getMonth() + 1).padStart(2, "0");
-    const d = String(dateObj.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
+    return getIstParts(dateObj).isoDate;
+  }
+
+  function formatIstTime(dateObj = new Date()) {
+    const dt = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    return dt.toLocaleTimeString("en-US", {
+      timeZone: PLANT_TIMEZONE,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true
+    });
+  }
+
+  function addDaysIso(iso, delta) {
+    const [y, m, d] = String(iso || "").split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + delta));
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function parseTimeToMins(str) {
+    const m = String(str || "").trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!m) return null;
+    let h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    const mer = m[3].toUpperCase();
+    if (mer === "AM" && h === 12) h = 0;
+    if (mer === "PM" && h !== 12) h += 12;
+    return h * 60 + min;
+  }
+
+  const WORKING_SHIFT_CODES = ["A", "B", "C", "G"];
+  const NON_WORKING_CODES = ["OFF", "L"];
+
+  function parseShiftAssignment(rawVal) {
+    const rawTrimmed = String(rawVal ?? "").replace(/\u00a0/g, " ").trim();
+    if (!rawTrimmed) {
+      return {
+        code: "",
+        components: [],
+        isBlank: true,
+        isCombined: false,
+        isValid: true,
+        status: "blank",
+        needsReview: false,
+        error: null
+      };
+    }
+
+    const upper = rawTrimmed.toUpperCase();
+    const hasPlus = upper.includes("+");
+    const rawParts = hasPlus ? upper.split("+").map((p) => p.trim()) : [upper];
+
+    if (rawParts.some((p) => !p)) {
+      return {
+        code: rawTrimmed,
+        components: [],
+        isBlank: false,
+        isCombined: hasPlus,
+        isValid: false,
+        status: "invalid",
+        needsReview: true,
+        error: `Malformed combined shift "${rawTrimmed}" (empty shift component)`
+      };
+    }
+
+    const allowedSingle = new Set([...WORKING_SHIFT_CODES, ...NON_WORKING_CODES]);
+    const unknown = rawParts.find((p) => !allowedSingle.has(p));
+    if (unknown) {
+      return {
+        code: rawTrimmed,
+        components: rawParts,
+        isBlank: false,
+        isCombined: rawParts.length > 1,
+        isValid: false,
+        status: "invalid",
+        needsReview: true,
+        error: `Unknown shift code "${unknown}" in "${rawTrimmed}"`
+      };
+    }
+
+    if (rawParts.length === 1) {
+      return {
+        code: rawParts[0],
+        components: [rawParts[0]],
+        isBlank: false,
+        isCombined: false,
+        isValid: true,
+        status: "valid",
+        needsReview: false,
+        error: null
+      };
+    }
+
+    // Multi-shift validation: reject OFF/L mixing & duplicates like A+A
+    const hasNonWorking = rawParts.some((p) => NON_WORKING_CODES.includes(p));
+    if (hasNonWorking) {
+      return {
+        code: rawParts.join("+"),
+        components: rawParts,
+        isBlank: false,
+        isCombined: true,
+        isValid: false,
+        status: "invalid",
+        needsReview: true,
+        error: `Combined shift "${rawParts.join("+")}" mixes non-working code (OFF/L) and requires Admin review`
+      };
+    }
+
+    const seen = new Set();
+    for (const part of rawParts) {
+      if (seen.has(part)) {
+        return {
+          code: rawParts.join("+"),
+          components: rawParts,
+          isBlank: false,
+          isCombined: true,
+          isValid: false,
+          status: "invalid",
+          needsReview: true,
+          error: `Duplicate component "${part}" in combined shift "${rawParts.join("+")}"`
+        };
+      }
+      seen.add(part);
+    }
+
+    return {
+      code: rawParts.join("+"),
+      components: rawParts,
+      isBlank: false,
+      isCombined: true,
+      isValid: true,
+      status: "valid",
+      needsReview: false,
+      error: null
+    };
+  }
+
+  function splitShiftComponents(code) {
+    const parsed = parseShiftAssignment(code);
+    return parsed.isValid ? parsed.components : [];
+  }
+
+  function shiftContainsComponent(assignedCode, targetComponent) {
+    return splitShiftComponents(assignedCode).includes(targetComponent);
+  }
+
+  function parseShiftTimingWindow(code, shiftTimings) {
+    const meta = SHIFT_META[code];
+    if (!code || !meta) {
+      return {
+        code: "",
+        name: "Schedule Not Available",
+        timing: "Schedule Not Available",
+        startTime: "—",
+        endTime: "—",
+        startMins: null,
+        endMins: null,
+        crossesMidnight: false,
+        isWorking: false
+      };
+    }
+
+    const timing = (shiftTimings && shiftTimings[code]) || meta.defaultTiming || "—";
+    if (code === "OFF" || code === "L") {
+      return {
+        code,
+        name: meta.name,
+        timing,
+        startTime: "—",
+        endTime: "—",
+        startMins: null,
+        endMins: null,
+        crossesMidnight: false,
+        isWorking: false
+      };
+    }
+
+    const parts = String(timing).split(/[–-]/).map((s) => s.trim());
+    const startTime = parts[0] || "—";
+    const endTime = parts[1] || "—";
+    const startMins = parts.length === 2 ? parseTimeToMins(parts[0]) : null;
+    const endMins = parts.length === 2 ? parseTimeToMins(parts[1]) : null;
+
+    const fallbackRanges = {
+      A: [360, 840],   // 06:00 AM - 02:00 PM
+      B: [840, 1320],  // 02:00 PM - 10:00 PM
+      C: [1320, 360],  // 10:00 PM - 06:00 AM
+      G: [540, 1080]   // 09:00 AM - 06:00 PM
+    };
+    const fb = fallbackRanges[code] || [null, null];
+    const s = startMins !== null ? startMins : fb[0];
+    const e = endMins !== null ? endMins : fb[1];
+
+    return {
+      code,
+      name: meta.name,
+      timing,
+      startTime,
+      endTime,
+      startMins: s,
+      endMins: e,
+      crossesMidnight: s !== null && e !== null && s > e,
+      isWorking: true
+    };
+  }
+
+  function formatCombinedTiming(assignedCode, shiftTimings) {
+    const parsed = parseShiftAssignment(assignedCode);
+    if (parsed.isBlank || !parsed.isValid) return "Schedule Not Available";
+    if (!parsed.isCombined) {
+      return parseShiftTimingWindow(parsed.components[0], shiftTimings).timing;
+    }
+    return parsed.components
+      .map((c) => `${c}: ${parseShiftTimingWindow(c, shiftTimings).timing}`)
+      .join(" | ");
+  }
+
+  function resolveEmployeeShiftState(empId, dateObj = new Date(), getShiftFn, shiftTimings) {
+    const ist = getIstParts(dateObj);
+    const calendarIso = ist.isoDate;
+    const yesterdayIso = addDaysIso(calendarIso, -1);
+    const tomorrowIso = addDaysIso(calendarIso, 1);
+    const mins = ist.minutesOfDay;
+    const readShift = typeof getShiftFn === "function" ? getShiftFn : () => "";
+
+    const buildNextSummary = (nextCodeRaw) => {
+      const np = parseShiftAssignment(nextCodeRaw);
+      if (np.isBlank || !np.isValid) {
+        return {
+          code: "",
+          name: "Schedule Not Available",
+          timing: "Schedule Not Available"
+        };
+      }
+      return {
+        code: np.code,
+        name: np.components.map((c) => parseShiftTimingWindow(c, shiftTimings).name).join(" + "),
+        timing: formatCombinedTiming(np.code, shiftTimings)
+      };
+    };
+
+    // 1. Check overnight carryover from yesterday's roster date (supports single C or combined e.g. B+C / C+A)
+    const prevRaw = readShift(empId, yesterdayIso);
+    const prevParsed = parseShiftAssignment(prevRaw);
+    if (prevParsed.isValid && !prevParsed.isBlank) {
+      const carryoverComp = prevParsed.components.find((comp) => {
+        const w = parseShiftTimingWindow(comp, shiftTimings);
+        return w.isWorking && w.crossesMidnight && mins < w.endMins;
+      });
+      if (carryoverComp) {
+        const cWin = parseShiftTimingWindow(carryoverComp, shiftTimings);
+        const nextInfo = buildNextSummary(readShift(empId, calendarIso));
+        return {
+          calendarIso,
+          rosterDate: yesterdayIso,
+          startDate: yesterdayIso,
+          endDate: calendarIso,
+          assignedCode: prevParsed.code,
+          assignedComponents: prevParsed.components,
+          isCombinedShift: prevParsed.isCombined,
+          shiftTypeLabel: prevParsed.components.length === 2 ? "Double Shift" : prevParsed.components.length > 2 ? "Multi Shift" : "Single Shift",
+          totalAssignedShifts: prevParsed.components.length,
+          shiftCode: carryoverComp,
+          activeComponent: carryoverComp,
+          shiftName: cWin.name,
+          timing: cWin.timing,
+          startTime: cWin.startTime,
+          endTime: cWin.endTime,
+          nextTodayComponent: null,
+          isWorkingShift: true,
+          isOnDuty: true,
+          isOvernightCarryover: true,
+          isMissing: false,
+          statusLabel: "Currently On Duty",
+          nextShiftDate: calendarIso,
+          nextShiftCode: nextInfo.code,
+          nextShiftName: nextInfo.name,
+          nextShiftTiming: nextInfo.timing
+        };
+      }
+    }
+
+    // 2. Normal evaluation on today's IST roster date
+    const todayRaw = readShift(empId, calendarIso);
+    const todayParsed = parseShiftAssignment(todayRaw);
+    const nextInfo = buildNextSummary(readShift(empId, tomorrowIso));
+
+    if (todayParsed.isBlank || !todayParsed.isValid) {
+      return {
+        calendarIso,
+        rosterDate: calendarIso,
+        startDate: calendarIso,
+        endDate: calendarIso,
+        assignedCode: "",
+        assignedComponents: [],
+        isCombinedShift: false,
+        shiftTypeLabel: "Unavailable",
+        totalAssignedShifts: 0,
+        shiftCode: "",
+        activeComponent: null,
+        shiftName: "Schedule Not Available",
+        timing: "Schedule Not Available",
+        startTime: "—",
+        endTime: "—",
+        nextTodayComponent: null,
+        isWorkingShift: false,
+        isOnDuty: false,
+        isOvernightCarryover: false,
+        isMissing: true,
+        statusLabel: "Schedule Not Available",
+        nextShiftDate: tomorrowIso,
+        nextShiftCode: nextInfo.code,
+        nextShiftName: nextInfo.name,
+        nextShiftTiming: nextInfo.timing
+      };
+    }
+
+    const firstCode = todayParsed.components[0];
+    const firstWin = parseShiftTimingWindow(firstCode, shiftTimings);
+
+    if (!todayParsed.isCombined && !firstWin.isWorking) {
+      return {
+        calendarIso,
+        rosterDate: calendarIso,
+        startDate: calendarIso,
+        endDate: calendarIso,
+        assignedCode: todayParsed.code,
+        assignedComponents: todayParsed.components,
+        isCombinedShift: false,
+        shiftTypeLabel: firstCode === "L" ? "Leave" : "Weekly Off",
+        totalAssignedShifts: 0,
+        shiftCode: firstCode,
+        activeComponent: null,
+        shiftName: firstWin.name,
+        timing: firstWin.timing,
+        startTime: "—",
+        endTime: "—",
+        nextTodayComponent: null,
+        isWorkingShift: false,
+        isOnDuty: false,
+        isOvernightCarryover: false,
+        isMissing: false,
+        statusLabel: firstCode === "L" ? "On Approved Leave" : "Weekly Off",
+        nextShiftDate: tomorrowIso,
+        nextShiftCode: nextInfo.code,
+        nextShiftName: nextInfo.name,
+        nextShiftTiming: nextInfo.timing
+      };
+    }
+
+    // Working single or combined shift(s) on calendarIso
+    const compEntries = todayParsed.components
+      .map((code, idx) => ({ code, idx, win: parseShiftTimingWindow(code, shiftTimings) }))
+      .filter((e) => e.win.isWorking && e.win.startMins !== null && e.win.endMins !== null);
+
+    const activeEntries = compEntries
+      .filter((e) => {
+        if (e.win.crossesMidnight) return mins >= e.win.startMins;
+        return mins >= e.win.startMins && mins < e.win.endMins;
+      })
+      .sort((a, b) => a.win.startMins - b.win.startMins || a.idx - b.idx);
+
+    const upcomingEntries = compEntries
+      .filter((e) => mins < e.win.startMins)
+      .sort((a, b) => a.win.startMins - b.win.startMins || a.idx - b.idx);
+
+    const activeEntry = activeEntries[0] || null;
+    const nextTodayEntry = activeEntry
+      ? upcomingEntries.find((u) => u.code !== activeEntry.code) || null
+      : upcomingEntries[0] || null;
+
+    let displayEntry = activeEntry || nextTodayEntry;
+    if (!displayEntry) {
+      const completedSorted = [...compEntries].sort((a, b) => a.win.startMins - b.win.startMins || a.idx - b.idx);
+      displayEntry = completedSorted[completedSorted.length - 1] || { code: firstCode, win: firstWin };
+    }
+
+    const isOnDuty = Boolean(activeEntry);
+    const statusLabel = isOnDuty
+      ? "Currently On Duty"
+      : nextTodayEntry
+        ? `Starts at ${nextTodayEntry.win.startTime}`
+        : "Shift Completed";
+
+    const endDate = displayEntry.win.crossesMidnight ? tomorrowIso : calendarIso;
+    const nextTodayComponent = nextTodayEntry
+      ? {
+          code: nextTodayEntry.code,
+          name: nextTodayEntry.win.name,
+          timing: nextTodayEntry.win.timing,
+          startTime: nextTodayEntry.win.startTime,
+          endTime: nextTodayEntry.win.endTime
+        }
+      : null;
+
+    return {
+      calendarIso,
+      rosterDate: calendarIso,
+      startDate: calendarIso,
+      endDate,
+      assignedCode: todayParsed.code,
+      assignedComponents: todayParsed.components,
+      isCombinedShift: todayParsed.isCombined,
+      shiftTypeLabel: todayParsed.components.length === 2 ? "Double Shift" : todayParsed.components.length > 2 ? "Multi Shift" : "Single Shift",
+      totalAssignedShifts: todayParsed.components.length,
+      shiftCode: displayEntry.code,
+      activeComponent: activeEntry ? activeEntry.code : null,
+      shiftName: displayEntry.win.name,
+      timing: displayEntry.win.timing,
+      startTime: displayEntry.win.startTime,
+      endTime: displayEntry.win.endTime,
+      nextTodayComponent,
+      isWorkingShift: true,
+      isOnDuty,
+      isOvernightCarryover: false,
+      isMissing: false,
+      statusLabel,
+      nextShiftDate: tomorrowIso,
+      nextShiftCode: nextInfo.code,
+      nextShiftName: nextInfo.name,
+      nextShiftTiming: nextInfo.timing
+    };
+  }
+
+  function getActiveShiftsAtTime(dateObj = new Date(), shiftTimings) {
+    const ist = getIstParts(dateObj);
+    const calendarIso = ist.isoDate;
+    const yesterdayIso = addDaysIso(calendarIso, -1);
+    const mins = ist.minutesOfDay;
+    const slots = [];
+
+    ["A", "B", "C", "G"].forEach((code) => {
+      const win = parseShiftTimingWindow(code, shiftTimings);
+      if (!win.isWorking || win.startMins === null || win.endMins === null) return;
+      if (win.crossesMidnight) {
+        if (mins < win.endMins) {
+          slots.push({ code, rosterDate: yesterdayIso, isOvernightCarryover: true, window: win });
+        }
+        if (mins >= win.startMins) {
+          slots.push({ code, rosterDate: calendarIso, isOvernightCarryover: false, window: win });
+        }
+      } else if (mins >= win.startMins && mins < win.endMins) {
+        slots.push({ code, rosterDate: calendarIso, isOvernightCarryover: false, window: win });
+      }
+    });
+
+    return slots;
   }
 
   const SHIFT_META = {
@@ -230,7 +710,20 @@
   };
 
   const exported = {
+    PLANT_TIMEZONE,
+    WORKING_SHIFT_CODES,
+    getIstParts,
     getTodayIso,
+    formatIstTime,
+    addDaysIso,
+    parseTimeToMins,
+    parseShiftAssignment,
+    splitShiftComponents,
+    shiftContainsComponent,
+    parseShiftTimingWindow,
+    formatCombinedTiming,
+    resolveEmployeeShiftState,
+    getActiveShiftsAtTime,
     SHIFT_META,
     EMPLOYEES,
     INITIAL_ROSTER,

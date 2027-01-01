@@ -38,9 +38,10 @@
     } catch (_) {}
   }
 
-  // Deep-clone initial mutable state (anchored dynamically to today's local date)
+  // Deep-clone initial mutable state (anchored dynamically to IST / Asia/Kolkata plant time)
   const initialNow = new Date();
-  const initialTodayIso = DATA.getTodayIso(initialNow);
+  const initialIst = DATA.getIstParts(initialNow);
+  const initialTodayIso = initialIst.isoDate;
   const initialSettings = JSON.parse(JSON.stringify(DATA.INITIAL_SETTINGS));
   const savedTheme = readStoredValue(THEME_STORAGE_KEY);
   if (savedTheme === "dark" || savedTheme === "light") {
@@ -59,15 +60,15 @@
     dashboardDate: initialTodayIso,
     dashboardSearch: "",
     dashboardShiftFilter: "ALL",
-    rosterMonth: initialNow.getMonth() + 1,
-    rosterYear: initialNow.getFullYear(),
+    rosterMonth: initialIst.month,
+    rosterYear: initialIst.year,
     rosterSearch: "",
     rosterShiftFilter: "ALL",
     empSearch: "",
     empDeptFilter: "ALL",
     empStatusFilter: "ALL",
-    reportsMonth: initialNow.getMonth() + 1,
-    reportsYear: initialNow.getFullYear(),
+    reportsMonth: initialIst.month,
+    reportsYear: initialIst.year,
     notifFilter: "all",
     roster: JSON.parse(JSON.stringify(DATA.INITIAL_ROSTER)),
     publishedMonths: new Set(["2026-12"]),
@@ -75,8 +76,8 @@
     shiftChanges: JSON.parse(JSON.stringify(DATA.INITIAL_SHIFT_CHANGES)),
     settings: initialSettings,
     uploadInputMode: "file",
-    uploadTargetMonth: initialNow.getMonth() + 1,
-    uploadTargetYear: initialNow.getFullYear(),
+    uploadTargetMonth: initialIst.month,
+    uploadTargetYear: initialIst.year,
     uploadPasteText: "",
     uploadLeaveMeaning: "Approved Leave",
     uploadLeaveConfirmed: false,
@@ -109,12 +110,24 @@
   }
 
   function getShiftTiming(code) {
-    if (!code) return "Unassigned";
-    return state.settings.shiftTimings[code] || DATA.SHIFT_META[code]?.defaultTiming || "—";
+    if (!code) return "Schedule Not Available";
+    if (String(code).includes("+")) {
+      return DATA.formatCombinedTiming(code, state.settings.shiftTimings);
+    }
+    return state.settings.shiftTimings[code] || DATA.SHIFT_META[code]?.defaultTiming || "Schedule Not Available";
   }
 
-  function getEmployeesForDateByShift(isoDate, shiftCode) {
-    return DATA.EMPLOYEES.filter((e) => getShift(e.id, isoDate) === shiftCode);
+  function getEmployeesForDateByShift(isoDate, shiftCode, referenceNow = null) {
+    if (referenceNow && isoDate === DATA.getTodayIso(referenceNow)) {
+      return DATA.EMPLOYEES.filter((e) => {
+        const empState = DATA.resolveEmployeeShiftState(e.id, referenceNow, getShift, state.settings.shiftTimings);
+        if (empState.isOvernightCarryover) {
+          return empState.shiftCode === shiftCode;
+        }
+        return empState.assignedComponents.includes(shiftCode);
+      });
+    }
+    return DATA.EMPLOYEES.filter((e) => DATA.shiftContainsComponent(getShift(e.id, isoDate), shiftCode));
   }
 
   const FALLBACK_ICONS = {
@@ -234,10 +247,14 @@
     const emp = DATA.EMPLOYEES.find((e) => e.id === empId);
     if (!emp) return;
 
-    const todayIso = DATA.getTodayIso();
-    const todayShift = getShift(emp.id, todayIso);
+    const now = new Date();
+    const empState = DATA.resolveEmployeeShiftState(emp.id, now, getShift, state.settings.shiftTimings);
+    const displayBadgeShift = empState.isOvernightCarryover
+      ? empState.shiftCode
+      : (empState.assignedCode || empState.shiftCode);
+    const outlookBaseIso = empState.rosterDate;
     const next7 = Array.from({ length: 7 }, (_, i) => {
-      const iso = addDaysIso(todayIso, i);
+      const iso = addDaysIso(outlookBaseIso, i);
       return { iso, day: iso.slice(8), sh: getShift(emp.id, iso) };
     });
 
@@ -250,9 +267,23 @@
           <div style="font-size:13px;color:var(--text-muted);margin-top:2px;" class="tabular">Employee ID: ${esc(emp.id)}</div>
           <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
             ${statusPill(emp.status)}
-            ${shiftBadge(todayShift)}
+            ${shiftBadge(displayBadgeShift)}
           </div>
         </div>
+      </div>
+
+      <div style="margin-bottom:16px;padding:12px 14px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-color);font-size:12.5px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <strong style="color:var(--text-primary);">${esc(empState.statusLabel)}</strong>
+          <span class="tabular" style="color:var(--text-muted);">Roster Date: ${esc(formatDisplayDate(empState.rosterDate))}</span>
+        </div>
+        ${
+          empState.isCombinedShift
+            ? `<div class="tabular" style="color:var(--primary);font-weight:600;margin-bottom:4px;">${esc(empState.shiftTypeLabel)}: ${esc(empState.assignedComponents.join(" + "))} (Active: ${esc(empState.isOnDuty ? empState.shiftName : "None")})</div>`
+            : ""
+        }
+        <div class="tabular" style="color:var(--text-secondary);">Timing: ${esc(empState.timing)}${empState.isWorkingShift ? ` (${esc(empState.startTime)} – ${esc(empState.endTime)})` : ""}</div>
+        <div class="tabular" style="color:var(--text-muted);margin-top:4px;">Next Scheduled (${esc(formatDisplayDate(empState.nextShiftDate))}): ${esc(empState.nextShiftName)}</div>
       </div>
 
       <div class="drawer-info-grid">
@@ -274,7 +305,7 @@
       </div>
 
       <div>
-        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">7-Day Shift Outlook (from ${esc(formatDisplayDate(todayIso))})</div>
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">7-Day Shift Outlook (from ${esc(formatDisplayDate(outlookBaseIso))})</div>
         <div class="outlook-7day-grid">
           ${next7
             .map(
@@ -559,9 +590,27 @@
     document.getElementById("drawerBackdrop").classList.remove("open");
   }
 
-  function openShiftEmployeesModal(shiftCode) {
-    const dateIso = state.dashboardDate;
-    const list = getEmployeesForDateByShift(dateIso, shiftCode);
+  function openShiftEmployeesModal(shiftCode, dateOverride = null) {
+    const now = new Date();
+    const todayIso = DATA.getTodayIso(now);
+    const dateIso = dateOverride || state.dashboardDate;
+    const useLiveContinuity = !dateOverride && dateIso === todayIso;
+    const list = useLiveContinuity
+      ? getEmployeesForDateByShift(dateIso, shiftCode, now).map((e) => {
+          const empState = DATA.resolveEmployeeShiftState(e.id, now, getShift, state.settings.shiftTimings);
+          return {
+            ...e,
+            _rosterDate: empState.rosterDate,
+            _carryover: empState.isOvernightCarryover,
+            _assigned: empState.assignedCode
+          };
+        })
+      : getEmployeesForDateByShift(dateIso, shiftCode).map((e) => ({
+          ...e,
+          _rosterDate: dateIso,
+          _carryover: false,
+          _assigned: getShift(e.id, dateIso)
+        }));
     const meta = DATA.SHIFT_META[shiftCode];
 
     const bodyHtml = `
@@ -583,7 +632,7 @@
                          <span class="avatar sm">${esc(initials(e.name))}</span>
                          <div class="colleague-info">
                            <div class="colleague-name">${esc(e.name)}</div>
-                           <div class="colleague-sub tabular">ID: ${esc(e.id)} • ${esc(e.department)}</div>
+                           <div class="colleague-sub tabular">ID: ${esc(e.id)} • ${esc(e.department)}${e._assigned && e._assigned.includes("+") ? ` • Double: ${esc(e._assigned)}` : ""}${e._carryover ? ` • Roster: ${esc(formatDisplayDate(e._rosterDate))}` : ""}</div>
                          </div>
                        </div>
                        <div class="colleague-modal-meta">
@@ -625,7 +674,9 @@
     const counts = { A: 0, B: 0, C: 0, G: 0, OFF: 0, L: 0 };
     for (let d = 1; d <= totalDays; d++) {
       const sh = getShift(emp.id, DATA.toIso(year, month, d));
-      counts[sh] = (counts[sh] || 0) + 1;
+      DATA.splitShiftComponents(sh).forEach((comp) => {
+        counts[comp] = (counts[comp] || 0) + 1;
+      });
     }
 
     const clickedShift = clickedIso ? getShift(emp.id, clickedIso) : null;
@@ -843,7 +894,9 @@
       const dayCounts = { label: `Dec ${d}`, A: 0, B: 0, C: 0, G: 0, OFF: 0, L: 0 };
       DATA.EMPLOYEES.forEach((emp) => {
         const sh = getShift(emp.id, iso);
-        dayCounts[sh] = (dayCounts[sh] || 0) + 1;
+        DATA.splitShiftComponents(sh).forEach((comp) => {
+          dayCounts[comp] = (dayCounts[comp] || 0) + 1;
+        });
       });
       series.push(dayCounts);
     }
@@ -858,8 +911,10 @@
       deptOff[emp.department] = deptOff[emp.department] || 0;
       for (let d = 1; d <= totalDays; d++) {
         const sh = getShift(emp.id, DATA.toIso(state.reportsYear, state.reportsMonth, d));
-        monthTotals[sh] = (monthTotals[sh] || 0) + 1;
-        if (sh === "OFF") deptOff[emp.department] += 1;
+        DATA.splitShiftComponents(sh).forEach((comp) => {
+          monthTotals[comp] = (monthTotals[comp] || 0) + 1;
+          if (comp === "OFF") deptOff[emp.department] += 1;
+        });
       }
     });
 
@@ -905,7 +960,12 @@
         renderCurrentPage();
       });
       document.querySelectorAll("[data-open-shift-modal]").forEach((btn) => {
-        btn.addEventListener("click", () => openShiftEmployeesModal(btn.getAttribute("data-open-shift-modal")));
+        btn.addEventListener("click", () => {
+          openShiftEmployeesModal(
+            btn.getAttribute("data-open-shift-modal"),
+            btn.getAttribute("data-open-shift-date") || null
+          );
+        });
       });
       document.querySelectorAll("[data-open-emp-drawer]").forEach((el) => {
         el.addEventListener("click", () => openEmployeeDrawer(el.getAttribute("data-open-emp-drawer")));
@@ -1175,6 +1235,14 @@
                     <option value="G">G Shift</option>
                     <option value="OFF">OFF</option>
                     <option value="L">L (Leave)</option>
+                    <option value="A+B">A+B (Double Shift)</option>
+                    <option value="B+C">B+C (Double Shift)</option>
+                    <option value="C+A">C+A (Double Shift)</option>
+                    <option value="A+G">A+G (Double Shift)</option>
+                    <option value="G+B">G+B (Double Shift)</option>
+                    <option value="A+C">A+C (Double Shift)</option>
+                    <option value="B+G">B+G (Double Shift)</option>
+                    <option value="C+G">C+G (Double Shift)</option>
                   </select>
                 </div>
               </div>
@@ -1331,6 +1399,12 @@
           renderCurrentPage();
         });
       });
+      document.getElementById("smCustomCombinedInput")?.addEventListener("input", (e) => {
+        state.shiftForm.newShift = e.target.value;
+        document.querySelectorAll("[data-sm-new-shift]").forEach((b) => {
+          b.classList.toggle("selected", b.getAttribute("data-sm-new-shift") === String(e.target.value).trim().toUpperCase());
+        });
+      });
       document.getElementById("smReason")?.addEventListener("input", (e) => {
         state.shiftForm.reason = e.target.value;
       });
@@ -1343,7 +1417,14 @@
         e.preventDefault();
         const emp = DATA.EMPLOYEES.find((x) => x.id === state.shiftForm.empId);
         const oldShift = getShift(emp.id, state.shiftForm.date);
-        const newShift = state.shiftForm.newShift;
+        const rawInput = document.getElementById("smCustomCombinedInput")?.value ?? state.shiftForm.newShift;
+        const parsedNew = DATA.parseShiftAssignment(rawInput);
+        if (parsedNew.isBlank || !parsedNew.isValid) {
+          showToast("Invalid shift code", parsedNew.error || "Please enter a valid shift or combined code (e.g. A+B).", "warning");
+          return;
+        }
+        const newShift = parsedNew.code;
+        state.shiftForm.newShift = newShift;
         const reason = (document.getElementById("smReason")?.value || "").trim();
 
         if (state.settings.adminPrefs.requireChangeReason && !reason) {
@@ -1592,9 +1673,19 @@
             e.preventDefault();
             const entered = (input?.value || "").trim();
             try {
-              const ok = SB && SB.isAvailable()
-                ? await SB.verifyAdminPasscode(entered)
-                : entered === expected;
+              let ok = entered === expected;
+              if (SB && SB.isAvailable()) {
+                try {
+                  ok = await SB.verifyAdminPasscode(entered);
+                } catch (rpcErr) {
+                  // Offline or transient network error: fall back cleanly to local preview passcode check
+                  if (!navigator.onLine || /fetch|network|failed/i.test(String(rpcErr?.message || ""))) {
+                    ok = entered === expected;
+                  } else {
+                    throw rpcErr;
+                  }
+                }
+              }
               if (ok) {
                 state.adminPasscode = entered;
                 closeModal();
@@ -1850,13 +1941,26 @@
     syncFromSupabase(true);
     startRealtimeBridge();
 
-    // Auto-sync clock, greeting, active shift members, and midnight date rollovers
-    let lastKnownTodayIso = DATA.getTodayIso();
+    // Auto-sync clock, greeting, active shift members, overnight shift transitions, and IST midnight rollovers
+    const getTransitionSignature = (dt) => {
+      const me = DATA.EMPLOYEES.find((e) => e.id === state.settings.defaultEmployeeId) || DATA.EMPLOYEES[1];
+      const st = me ? DATA.resolveEmployeeShiftState(me.id, dt, getShift, state.settings.shiftTimings) : null;
+      const slots = DATA.getActiveShiftsAtTime(dt, state.settings.shiftTimings)
+        .map((s) => `${s.code}@${s.rosterDate}`)
+        .join(",");
+      return `${st ? `${st.rosterDate}|${st.shiftCode}|${st.isOnDuty}|${st.statusLabel}` : ""}|${slots}`;
+    };
+
+    let lastKnownTodayIso = DATA.getTodayIso(initialNow);
+    let lastShiftTransitionSig = getTransitionSignature(initialNow);
+
     setInterval(() => {
       const now = new Date();
-      const currentTodayIso = DATA.getTodayIso(now);
+      const ist = DATA.getIstParts(now);
+      const currentTodayIso = ist.isoDate;
+      const currentShiftTransitionSig = getTransitionSignature(now);
 
-      // Automatic daily rollover at midnight
+      // Automatic daily rollover at IST midnight
       if (currentTodayIso !== lastKnownTodayIso) {
         if (state.dashboardDate === lastKnownTodayIso) {
           state.dashboardDate = currentTodayIso;
@@ -1864,9 +1968,17 @@
         if (state.shiftForm.date === lastKnownTodayIso) {
           state.shiftForm.date = currentTodayIso;
         }
-        state.rosterMonth = now.getMonth() + 1;
-        state.rosterYear = now.getFullYear();
+        state.rosterMonth = ist.month;
+        state.rosterYear = ist.year;
         lastKnownTodayIso = currentTodayIso;
+        lastShiftTransitionSig = currentShiftTransitionSig;
+        renderCurrentPage();
+        return;
+      }
+
+      // Automatic transition when any shift window starts or ends (e.g. 6:00 AM end of C Shift, 10:00 PM start)
+      if (currentShiftTransitionSig !== lastShiftTransitionSig) {
+        lastShiftTransitionSig = currentShiftTransitionSig;
         renderCurrentPage();
         return;
       }
@@ -1876,7 +1988,7 @@
       const greetEl = document.getElementById("dashboardGreeting");
       if (greetEl) {
         const me = DATA.EMPLOYEES.find((e) => e.id === state.settings.defaultEmployeeId) || DATA.EMPLOYEES[1];
-        const h = now.getHours();
+        const h = ist.hour;
         const greet = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
         const expectedText = `${greet}, ${me.name}`;
         if (greetEl.textContent !== expectedText) greetEl.textContent = expectedText;
@@ -1886,11 +1998,7 @@
       if (!cardEl) return;
       const timeEl = document.getElementById("activeMembersLiveTime");
       if (timeEl) {
-        timeEl.textContent = now.toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit"
-        });
+        timeEl.textContent = `${DATA.formatIstTime(now)} IST`;
       }
       const nextCard = PAGES.buildActiveMembersCardInner(
         { state, getShift, setShift, getShiftTiming, getEmployeesForDateByShift },
